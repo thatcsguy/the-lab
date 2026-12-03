@@ -1,0 +1,19 @@
+{
+  "name": "the-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multiplayer mad-scientist lab cleanup game (walking skeleton).",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "ws": "8.23.1"
+  }
+}

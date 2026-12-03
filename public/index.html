@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Lab</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three/build/three.module.js",
+          "three/addons/": "/vendor/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud">
+      <div id="status">Connecting…</div>
+      <div id="roster"></div>
+    </div>
+
+    <div id="prompt" hidden>Press <kbd>F</kbd> to hit the big red button</div>
+
+    <details id="help" open>
+      <summary>Controls</summary>
+      <ul>
+        <li><kbd>W</kbd> <kbd>S</kbd> forward / back</li>
+        <li><kbd>A</kbd> <kbd>D</kbd> turn (strafe while right mouse held)</li>
+        <li><kbd>Q</kbd> <kbd>E</kbd> strafe</li>
+        <li>Left drag: look around</li>
+        <li>Right drag: turn character + camera</li>
+        <li>Both buttons: run forward</li>
+        <li>Wheel: zoom &middot; <kbd>Space</kbd> jump</li>
+        <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> wave / cheer / shrug</li>
+        <li><kbd>F</kbd> interact</li>
+      </ul>
+    </details>
+
+    <script type="module" src="/js/main.js"></script>
+  </body>
+</html>
