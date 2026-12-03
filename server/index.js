@@ -23,7 +23,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
 };
 
-export function startServer({ port = 3000, host } = {}) {
+export function startServer({ port = 3000, host, game: gameOpts = {} } = {}) {
   const server = http.createServer((req, res) => {
     const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     for (const [prefix, dir] of STATIC) {
@@ -48,7 +48,7 @@ export function startServer({ port = 3000, host } = {}) {
   });
 
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
-  const game = new GameServer(wss);
+  const game = new GameServer(wss, gameOpts);
   server.on('close', () => game.close());
 
   return new Promise((resolve) => {
@@ -58,6 +58,19 @@ export function startServer({ port = 3000, host } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
-  const { port: actual } = await startServer({ port, host: process.env.HOST });
+  const persist = process.env.LAB_PERSIST !== '0';
+  const savePath = persist ? path.join(root, 'data/lab-state.json') : null;
+  if (savePath && process.env.LAB_RESET === '1') fs.rmSync(savePath, { force: true });
+  const { port: actual, game } = await startServer({
+    port,
+    host: process.env.HOST,
+    game: { savePath, dev: process.env.LAB_DEV !== '0' && process.env.NODE_ENV !== 'production' },
+  });
   console.log(`The Lab is running at http://localhost:${actual}`);
+  const shutdown = () => {
+    game.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }

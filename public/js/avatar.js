@@ -296,7 +296,7 @@ export function createAvatar(name, color, { showTag = true } = {}) {
 
     // motion: { speed (m/s), backwards (bool), airborne (bool), groundOffset (m below root) }
     animate(dt, motion, now) {
-      const { speed = 0, backwards = false, airborne = false, groundOffset = 0 } = motion;
+      const { speed = 0, backwards = false, airborne = false, groundOffset = 0, working = false } = motion;
       const t = now / 1000;
       const p = blankPose();
       const amt = Math.min(1, speed / 4.5);
@@ -328,6 +328,17 @@ export function createAvatar(name, color, { showTag = true } = {}) {
         p.spine = [-0.1 * amt * dir, s * 0.1, 0];
         p.head = [0.06 * amt * dir, -s * 0.08, 0];
         p.bob = Math.abs(c) * 0.045 * (0.5 + amt) - 0.02;
+      } else if (working) {
+        // Busy at a station: hands forward, fiddling, head down.
+        const a = Math.sin(t * 7 + seed);
+        const b = Math.sin(t * 5.3 + seed * 0.7);
+        p.shoulderL = [1.05 + a * 0.12, 0, -0.18];
+        p.shoulderR = [1.05 - b * 0.12, 0, 0.18];
+        p.elbowL = [0.55 + b * 0.15, 0, 0];
+        p.elbowR = [0.55 + a * 0.15, 0, 0];
+        p.spine = [0.12, Math.sin(t * 0.7 + seed) * 0.06, 0];
+        p.head = [0.35, Math.sin(t * 0.9 + seed) * 0.15, 0];
+        p.bob = Math.sin(t * 2) * 0.005;
       } else {
         // Idle: breathe and sway a little.
         const b = Math.sin(t * 1.8);

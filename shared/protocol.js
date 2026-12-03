@@ -3,16 +3,20 @@
 // Client -> server
 //   { t: 'hello', name }                    first message after connecting
 //   { t: 'state', x, y, z, yaw }            own pose, ~NET.sendHz times a second
-//   { t: 'event', kind, data }              discrete action (button press, emote, later: puzzle moves)
+//   { t: 'event', kind, data }              discrete action (button press, emote, puzzle moves)
+//       puz.claim { s }  /  puz.move { s, m }  /  puz.release {}   (s = station index)
 //
 // Server -> client
-//   { t: 'welcome', id, time, players, world }  reply to hello; players = [PlayerInfo], world = shared state
+//   { t: 'welcome', id, time, players, world, stations }  reply to hello; players = [PlayerInfo],
+//                                           world = shared state, stations = { hash, steps: [0..10], occ: [[s, playerId]] }
 //   { t: 'join', player }                   another player arrived (PlayerInfo)
 //   { t: 'leave', id }                      a player left
 //   { t: 'snap', time, p: [[id, x, y, z, yaw], ...] }   pose snapshot, ~NET.snapHz times a second
-//   { t: 'correct', x, y, z }               server rejected your pose; snap back to this
+//   { t: 'correct', x, y, z, yaw? }         server rejected (or moved) your pose; snap to this
 //   { t: 'world', patch }                   shared world state changed (merge patch into world)
-//   { t: 'event', kind, by, data }          transient event for everyone (emotes, effects)
+//   { t: 'event', kind, by, data }          transient event for everyone (emotes, effects, puz.solved)
+//   { t: 'st', u: [[s, step, occupantId]] }  coarse station progress for everyone (step 10 = solved)
+//   { t: 'puz', s, type, tier, step, view, open?, ack?, err?, closed? }  your station's puzzle (occupant only)
 //
 // PlayerInfo = { id, name, color, x, y, z, yaw }
 

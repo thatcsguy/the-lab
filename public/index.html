@@ -17,14 +17,16 @@
   <body>
     <canvas id="game"></canvas>
 
-    <div id="hud">
+    <div id="hud" class="hud">
       <div id="status">Connecting…</div>
       <div id="roster"></div>
     </div>
 
-    <div id="prompt" hidden>Press <kbd>F</kbd> to hit the big red button</div>
+    <div id="progress" class="hud"></div>
 
-    <details id="help" open>
+    <div id="prompt" hidden></div>
+
+    <details id="help" class="hud">
       <summary>Controls</summary>
       <ul>
         <li><kbd>W</kbd> <kbd>S</kbd> forward / back</li>
@@ -35,9 +37,11 @@
         <li>Both buttons: run forward</li>
         <li>Wheel: zoom &middot; <kbd>Space</kbd> jump</li>
         <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> wave / cheer / shrug</li>
-        <li><kbd>F</kbd> interact</li>
+        <li><kbd>F</kbd> work on a station &middot; <kbd>Esc</kbd> step away</li>
       </ul>
     </details>
+
+    <div id="puzzle" hidden></div>
 
     <script type="module" src="/js/main.js"></script>
   </body>

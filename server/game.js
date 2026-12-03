@@ -2,14 +2,16 @@ import { WebSocket } from 'ws';
 import { NET, MAX_SPEED, SPAWN, clampToRoom, ROOM } from '../shared/lab-layout.js';
 import { encode, decode } from '../shared/protocol.js';
 import { eventHandlers, initialWorld } from './events.js';
+import { StationManager } from './stations.js';
 
 const MAX_NAME = 20;
 const EVENTS_PER_SEC = 10;
 
 // Owns all game state and speaks the protocol over any `ws` WebSocketServer.
 export class GameServer {
-  constructor(wss) {
+  constructor(wss, { savePath = null, dev = true, warmup = true, quiet = false } = {}) {
     this.wss = wss;
+    this.log = quiet ? () => {} : (...a) => console.log(...a);
     this.players = new Map(); // id -> player
     this.nextId = 1;
     this.world = initialWorld();
@@ -23,7 +25,22 @@ export class GameServer {
       },
       broadcast: (msg) => this.broadcast(msg),
       send: (player, msg) => this.send(player.ws, msg),
+      dev,
+      teleport: (player, x, z, yaw) => {
+        Object.assign(player, { x, z, y: 0, yaw, lastStateAt: Date.now() });
+        this.send(player.ws, { t: 'correct', x, y: 0, z, yaw });
+        this.stations.onPlayerMoved(player);
+        this.dirty = true;
+      },
     };
+    this.stations = new StationManager({
+      send: (player, msg) => this.send(player.ws, msg),
+      broadcast: (msg) => this.broadcast(msg),
+      savePath,
+      warmup,
+      log: this.log,
+    });
+    this.ctx.stations = this.stations;
 
     wss.on('connection', (ws) => this.onConnection(ws));
     this.snapTimer = setInterval(() => this.sendSnapshot(), 1000 / NET.snapHz);
@@ -33,6 +50,7 @@ export class GameServer {
   close() {
     clearInterval(this.snapTimer);
     clearInterval(this.pingTimer);
+    this.stations.close();
   }
 
   onConnection(ws) {
@@ -73,6 +91,7 @@ export class GameServer {
       lastStateAt: Date.now(),
       eventBudget: EVENTS_PER_SEC,
       eventBudgetAt: Date.now(),
+      station: null,
     };
     this.players.set(id, player);
     this.send(ws, {
@@ -81,17 +100,19 @@ export class GameServer {
       time: Date.now(),
       players: [...this.players.values()].map(info),
       world: this.world,
+      stations: this.stations.summary(),
     });
     this.broadcast({ t: 'join', player: info(player) }, id);
     this.dirty = true;
-    console.log(`[join] #${id} ${name} (${this.players.size} online)`);
+    this.log(`[join] #${id} ${name} (${this.players.size} online)`);
     return player;
   }
 
   removePlayer(player) {
+    this.stations.release(player);
     this.players.delete(player.id);
     this.broadcast({ t: 'leave', id: player.id });
-    console.log(`[leave] #${player.id} ${player.name} (${this.players.size} online)`);
+    this.log(`[leave] #${player.id} ${player.name} (${this.players.size} online)`);
   }
 
   // Lightweight authority: trust the client's pose unless it is out of the
@@ -116,6 +137,7 @@ export class GameServer {
     player.yaw = yaw;
     player.lastStateAt = now;
     this.dirty = true;
+    this.stations.onPlayerMoved(player);
   }
 
   onEvent(player, msg) {
@@ -133,6 +155,7 @@ export class GameServer {
   }
 
   sendSnapshot() {
+    this.stations.flush();
     if (!this.dirty || this.players.size === 0) return;
     this.dirty = false;
     const p = [];

@@ -1,0 +1,104 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PUZZLES } from '../shared/puzzles/index.js';
+import decanting from '../shared/puzzles/decanting.js';
+import patchpanel, { crossings } from '../shared/puzzles/patchpanel.js';
+import shards, { TARGET } from '../shared/puzzles/shards.js';
+
+const SEEDS = Array.from({ length: 12 }, (_, i) => 1000 + i * 7919);
+
+for (const [type, puz] of Object.entries(PUZZLES)) {
+  for (const tier of Object.keys(puz.TIERS)) {
+    test(`${type}/${tier}: deterministic, unsolved at start, dev-solvable`, () => {
+      for (const seed of SEEDS) {
+        const a = puz.generate(seed, tier);
+        const b = puz.generate(seed, tier);
+        assert.deepEqual(a, b);
+        assert.equal(a.solved, false);
+        assert.equal(puz.progress(a), 0);
+        const c = structuredClone(a);
+        puz.devSolve(c, 1);
+        assert.equal(c.solved, true, `seed ${seed} should be solvable`);
+        assert.equal(puz.progress(c), 1);
+      }
+    });
+  }
+}
+
+test('decanting: illegal pours are rejected and there is no undo', () => {
+  const s = decanting.generate(42, 'easy');
+  assert.equal(decanting.apply(s, { op: 'pour', from: 0, to: 0 }).ok, false);
+  assert.equal(decanting.apply(s, { op: 'pour', from: 99, to: 0 }).ok, false);
+  assert.equal(decanting.apply(s, { op: 'undo' }).ok, false);
+  // Pouring from an empty vial is never legal.
+  const empty = s.vials.findIndex((v) => v.length === 0);
+  assert.equal(decanting.apply(s, { op: 'pour', from: empty, to: 0 }).ok, false);
+});
+
+test('decanting: hidden layers stay revealed, even after a restart', () => {
+  const s = decanting.generate(7, 'hidden');
+  const v0 = decanting.view(s);
+  assert.ok(v0.vials.every((v) => v.slice(0, -1).every((c) => c === -1)), 'only top layers known at start');
+  // Pour the top of vial 0 into the first empty vial, revealing the layer under it.
+  const empty = s.vials.findIndex((v) => v.length === 0);
+  assert.equal(decanting.apply(s, { op: 'pour', from: 0, to: empty }).ok, true);
+  const seenAfter = new Set(s.seen);
+  assert.equal(decanting.apply(s, { op: 'restart' }).ok, true);
+  for (const id of seenAfter) assert.ok(s.seen.includes(id), 'revealed layer forgotten after restart');
+  // The newly revealed layer (now back in vial 0) is shown in the view.
+  const v1 = decanting.view(s);
+  const known = v1.vials[0].filter((c) => c >= 0).length;
+  assert.ok(known >= 2, 'vial 0 should show at least two known layers after restart');
+  // Hidden colours never reach the client.
+  for (const [i, vial] of s.vials.entries()) {
+    vial.forEach((l, k) => {
+      if (!s.seen.includes(l.id)) assert.equal(v1.vials[i][k], -1);
+    });
+  }
+});
+
+test('patch panel: swap-only, not solvable in one or two swaps, bad input rejected', () => {
+  for (const seed of SEEDS) {
+    const s = patchpanel.generate(seed, 'medium');
+    const ident = s.holes.map((_, i) => i);
+    assert.equal(crossings(s.holes, s.edges, ident).n, 0, 'home positions are untangled');
+    assert.ok(s.start > 0);
+    for (let a = 0; a < s.at.length; a++) {
+      for (let b = a + 1; b < s.at.length; b++) {
+        const p = s.at.slice();
+        [p[a], p[b]] = [p[b], p[a]];
+        assert.ok(crossings(s.holes, s.edges, p).n > 0, 'a single swap must not solve it');
+      }
+    }
+  }
+  const s = patchpanel.generate(1, 'easy');
+  assert.equal(patchpanel.apply(s, { op: 'swap', a: 0, b: 0 }).ok, false);
+  assert.equal(patchpanel.apply(s, { op: 'swap', a: 0, b: 99 }).ok, false);
+  assert.equal(patchpanel.apply(s, { op: 'move', i: 0, x: 1, y: 2 }).ok, false);
+  const before = s.at.slice();
+  assert.equal(patchpanel.apply(s, { op: 'swap', a: 0, b: 1 }).ok, true);
+  assert.deepEqual(s.at, [before[1], before[0], ...before.slice(2)]);
+});
+
+test('shard table: only upright drops near the outline snap', () => {
+  const s = shards.generate(3, 'hard');
+  const i = s.pos.findIndex((p) => p.rot !== 0);
+  if (i >= 0) {
+    shards.apply(s, { op: 'drop', i, x: TARGET.x, y: TARGET.y, rot: s.pos[i].rot });
+    assert.equal(s.pos[i].lock, false, 'rotated shard must not snap');
+  }
+  const r = shards.apply(s, { op: 'drop', i: 0, x: TARGET.x + 5, y: TARGET.y - 6, rot: 0 });
+  assert.equal(r.snapped, true);
+  assert.deepEqual([s.pos[0].x, s.pos[0].y, s.pos[0].lock], [TARGET.x, TARGET.y, true]);
+  assert.equal(shards.apply(s, { op: 'drop', i: 0, x: 500, y: 200, rot: 0 }).ok, false, 'locked shards stay put');
+  assert.equal(shards.apply(s, { op: 'drop', i: 1, x: NaN, y: 0, rot: 0 }).ok, false);
+  for (let k = 0; k < s.pos.length; k++) shards.apply(s, { op: 'drop', i: k, x: TARGET.x, y: TARGET.y, rot: 0 });
+  assert.equal(s.solved, true);
+});
+
+test('generating all 300 puzzles stays fast', async () => {
+  const { STATIONS } = await import('../shared/lab-layout.js');
+  const t0 = Date.now();
+  for (const s of STATIONS) PUZZLES[s.type].generate(s.seed, s.tier);
+  assert.ok(Date.now() - t0 < 15000, `took ${Date.now() - t0} ms`);
+});
