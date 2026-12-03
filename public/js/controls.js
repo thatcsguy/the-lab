@@ -1,8 +1,8 @@
 // MMO-style third-person controls (WoW / FFXIV "legacy" style).
 //
 //   W / S          forward / backpedal
-//   A / D          turn; strafe while right mouse is held
-//   Q / E          strafe
+//   A / D          strafe
+//   Left / Right   turn (arrow keys)
 //   Left drag      orbit the camera around the character
 //   Right drag     turn the character and camera together
 //   Left + Right   run forward
@@ -97,20 +97,17 @@ export class Controls {
 
     let fwd = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
     if (this.left && this.right && fwd === 0) fwd = 1;
-    let strafe = (k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0);
-    const turnKeys = (k('KeyA') || k('ArrowLeft') ? 1 : 0) - (k('KeyD') || k('ArrowRight') ? 1 : 0);
+    const strafe = (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0);
+    const turnKeys = (k('ArrowLeft') ? 1 : 0) - (k('ArrowRight') ? 1 : 0);
 
     if (this.right) {
-      // Mouse steering: character faces where the camera faces, A/D strafe.
+      // Mouse steering: character faces where the camera faces.
       player.yaw = this.camYaw;
-      strafe -= turnKeys;
     } else if (turnKeys) {
       const d = turnKeys * MOVE.turn * dt;
       player.yaw += d;
       if (!this.left) this.camYaw += d; // camera follows unless you're looking around
     }
-    strafe = clamp(strafe, -1, 1);
-
     const moving = fwd !== 0 || strafe !== 0;
 
     // Camera swings back behind the character when walking (unless dragging).

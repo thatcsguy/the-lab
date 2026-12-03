@@ -34,8 +34,8 @@ These follow the WoW / FFXIV "legacy" layout:
 | Input | Action |
 | --- | --- |
 | W / S | Forward / backpedal (slower) |
-| A / D | Turn. Strafe instead while the right mouse button is held |
-| Q / E | Strafe |
+| A / D | Strafe |
+| Left / Right arrows | Turn |
 | Left drag | Orbit the camera without turning the character |
 | Right drag | Turn the character and camera together |
 | Both mouse buttons | Run forward |
