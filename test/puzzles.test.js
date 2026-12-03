@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PUZZLES } from '../shared/puzzles/index.js';
 import decanting, { canPourView } from '../shared/puzzles/decanting.js';
-import patchpanel, { crossings } from '../shared/puzzles/patchpanel.js';
+import patchpanel, { crossings, collinearity, cableClearance } from '../shared/puzzles/patchpanel.js';
 import shards, { TARGET } from '../shared/puzzles/shards.js';
 import fusebox, { analyse, masksOf, minSolution, popcount } from '../shared/puzzles/fusebox.js';
 
@@ -119,6 +119,21 @@ test('patch panel: every plug has at least one cable', () => {
       }
       assert.ok(deg.every((d) => d >= 1), `${tier} seed ${seed}: bare plug`);
       assert.equal(crossings(s.holes, s.edges, s.holes.map((_, i) => i)).n, 0);
+    }
+  }
+});
+
+test('patch panel: no plug sits in line with two others, cables keep clear of foreign plugs', () => {
+  const floor = { easy: 20, medium: 10, hard: 9 }; // worst triple anywhere on the board
+  for (const tier of ['easy', 'medium', 'hard']) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = patchpanel.generate(seed * 104729, tier);
+      assert.ok(collinearity(s.holes) >= floor[tier], `${tier} seed ${seed}: near-collinear holes`);
+      // The cables as dealt and as solved never brush past another plug.
+      assert.ok(cableClearance(s.holes, s.edges, s.at) >= 22, `${tier} seed ${seed}: start cable brushes a plug`);
+      assert.ok(cableClearance(s.holes, s.edges, s.holes.map((_, i) => i)) >= 30, `${tier} seed ${seed}: solved cable brushes a plug`);
+      // Off the old 30 px grid.
+      assert.ok(s.holes.some((h) => h.x % 30 || h.y % 30));
     }
   }
 });

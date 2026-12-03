@@ -32,7 +32,7 @@ export class StationView {
     this.view = null;
     this.solving = null; // { phase: 'wait' | 'flourish', t0 }
     this.lastPose = null;
-    this.mouse = new THREE.Vector2(); // NDC, for picking and parallax
+    this.mouse = new THREE.Vector2(); // NDC, for picking
     this.raycaster = new THREE.Raycaster();
     this.inv = new THREE.Matrix4();
     this.held = false;
@@ -187,17 +187,14 @@ export class StationView {
   }
 
   // Camera pose in world space: the puzzle's fit box filling the view at FOV.
-  pose(aspect = this.camera.aspect, parallax = true) {
+  // The framing is fixed: the mouse only moves the pointer, never the camera.
+  pose(aspect = this.camera.aspect) {
     if (!this.group) return this.lastPose;
     const f = this.frame;
     const t = Math.tan(((FOV / 2) * Math.PI) / 180);
     const d = Math.max(f.w / 2 / (t * aspect), f.h / 2 / t) * 1.08;
     const target = new THREE.Vector3(...f.target);
     const pos = target.clone().add(new THREE.Vector3(0, Math.sin(f.elev), Math.cos(f.elev)).multiplyScalar(d));
-    if (parallax) {
-      pos.x += this.mouse.x * 0.02;
-      pos.y += this.mouse.y * 0.015;
-    }
     this.group.updateMatrixWorld();
     pos.applyMatrix4(this.group.matrixWorld);
     target.applyMatrix4(this.group.matrixWorld);

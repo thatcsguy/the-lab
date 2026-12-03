@@ -134,8 +134,9 @@ export class CabinetView {
     const fitH = top - bot;
     const mid = (top + bot) / 2;
     const back = Math.max(fitH / 2 / t, (c.w + 0.3) / 2 / (t * this.camera.aspect)) * 1.06;
-    const pos = new THREE.Vector3(this.mouse.x * 0.08, mid + this.mouse.y * 0.04, c.d / 2 + back).applyMatrix4(this.M);
-    const look = new THREE.Vector3(this.mouse.x * 0.1, mid + this.mouse.y * 0.06, c.d / 2).applyMatrix4(this.M);
+    // A fixed framing: the mouse moves the pointer, not the camera.
+    const pos = new THREE.Vector3(0, mid, c.d / 2 + back).applyMatrix4(this.M);
+    const look = new THREE.Vector3(0, mid, c.d / 2).applyMatrix4(this.M);
     return (this.lastPose = { pos, look, fov: FOV });
   }
 
