@@ -17,7 +17,7 @@ const RED = new THREE.Color('#c94a4a');
 const AMBER = new THREE.Color('#ffc93c');
 const GREEN = new THREE.Color('#5be37a');
 const UNTOUCHED = new THREE.Color('#7a3a3a'); // lamp of a station nobody has touched yet
-const NEAR_HIDE = 2.5; // beacons this close to the camera are hidden (the prompt says it all)
+const NEAR_HIDE = 4; // beacons this close to the camera are hidden (the prompt says it all)
 
 export function stepColor(step, out = new THREE.Color()) {
   if (step >= 10) return out.copy(GREEN);
@@ -48,8 +48,8 @@ const glowTexture = () =>
 const cleanTexture = () =>
   canvasTexture(128, (g) => {
     const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grd.addColorStop(0, 'rgba(255,255,255,0.42)');
-    grd.addColorStop(0.84, 'rgba(255,255,255,0.34)');
+    grd.addColorStop(0, 'rgba(255,255,255,0.6)');
+    grd.addColorStop(0.84, 'rgba(255,255,255,0.5)');
     grd.addColorStop(0.87, 'rgba(255,255,255,1)');
     grd.addColorStop(0.95, 'rgba(255,255,255,1)');
     grd.addColorStop(0.98, 'rgba(255,255,255,0)');
@@ -191,8 +191,8 @@ export function buildStations(scene) {
     const cz = (s.z + s.stand.z) / 2;
     const gs = 2.2 + r() * 0.8;
     grimeAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx + (r() - 0.5) * 0.4, 0.014, cz + (r() - 0.5) * 0.4), q.setFromAxisAngle(UP, r() * 6.28), new THREE.Vector3(gs, 1, gs * 0.8));
-    shineAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(2.7, 1, 2.7));
-    shine.setColorAt(s.idx, zoneColor[s.zone].clone().lerp(new THREE.Color('#ffffff'), 0.25));
+    shineAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(3.1, 1, 3.1));
+    shine.setColorAt(s.idx, zoneColor[s.zone].clone().lerp(new THREE.Color('#ffffff'), 0.55));
   }
   scene.add(grime, shine);
 
@@ -200,7 +200,7 @@ export function buildStations(scene) {
   const poleMat = new THREE.MeshToonMaterial({ color: 0x4a5560 });
   const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6).translate(0, 0.5, 0), poleMat, N);
   const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
-  const pips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.055, 0.055, 0.055), new THREE.MeshBasicMaterial({ color: 0xffffff }), N * PIP_COUNT);
+  const pips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.022, 0.05), new THREE.MeshBasicMaterial({ color: 0xffffff }), N * PIP_COUNT);
   const halos = new THREE.InstancedMesh(new THREE.TorusGeometry(0.42, 0.04, 6, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
   // A pulsing floor ring in the worker's colour, so busy stations show across the room.
   const rings = new THREE.InstancedMesh(
@@ -232,7 +232,7 @@ export function buildStations(scene) {
     lampPos.set([x, b.top, z], s.idx * 3);
     for (let k = 0; k < PIP_COUNT; k++) {
       const a = (k / PIP_COUNT) * Math.PI * 2;
-      pipAt[s.idx * PIP_COUNT + k] = new THREE.Matrix4().makeTranslation(x + Math.cos(a) * 0.14, b.top - 0.19, z + Math.sin(a) * 0.14);
+      pipAt[s.idx * PIP_COUNT + k] = new THREE.Matrix4().makeTranslation(x + Math.cos(a) * 0.2, b.top - 0.17, z + Math.sin(a) * 0.2);
     }
     ringAt[s.idx] = new THREE.Vector3(s.stand.x, 0.03, s.stand.z);
     rings.setColorAt(s.idx, GREEN);
@@ -336,11 +336,14 @@ export function buildStations(scene) {
     const step = steps[idx];
     const solved = step >= 10;
     const hide = near[idx];
+    // Nobody has touched it yet: no beacon at all. The mess says "dirty"; a
+    // lamp means someone has been working here.
+    const off = hide || step === 0;
     if (step === 0) col.copy(UNTOUCHED);
     else stepColor(step, col);
     lamps.setColorAt(idx, col);
-    lamps.setMatrixAt(idx, hide ? ZERO : m4.compose(lampAt[idx], q.identity(), tmp.setScalar(solved ? 1.5 : 1)));
-    poles.setMatrixAt(idx, hide ? ZERO : poleAt[idx]);
+    lamps.setMatrixAt(idx, off ? ZERO : m4.compose(lampAt[idx], q.identity(), tmp.setScalar(solved ? 1.5 : 1)));
+    poles.setMatrixAt(idx, off ? ZERO : poleAt[idx]);
     // Untouched stations don't glow at all; started ones glow faintly; clean ones shine.
     const k = hide || step === 0 ? 0 : solved ? 1 : 0.22 + step * 0.03;
     glowCol.set([col.r * k, col.g * k, col.b * k], idx * 3);

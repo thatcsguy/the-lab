@@ -588,7 +588,7 @@ function frame() {
     r.last = { x: s.x, z: s.z };
   }
 
-  lab.update(t, dt);
+  lab.update(t, dt, camera.position);
   updateCamera(dt);
   // Keep the beacon of the station you're working at (or just cleaned) visible.
   stations.update(t, camera.position, camMode.k > 0.02 ? camMode.last?.idx : -1);

@@ -98,9 +98,11 @@ export default {
             if (!one) continue;
             const p = intersection(plugPos[a], plugPos[b], plugPos[c], plugPos[d]);
             if (p) {
-              gSparks.append(
-                S('g', { transform: `translate(${p.x} ${p.y})` }, S('path', { class: 'spark', d: 'M0 -11 L3 -3 L11 0 L3 3 L0 11 L-3 3 L-11 0 L-3 -3 Z' })),
-              );
+              // With a plug in focus, only its crossings spark; the rest shrink to dots
+              // so the cables you're working on stay readable.
+              const mine = focus >= 0 && (a === focus || b === focus || c === focus || d === focus);
+              const shape = focus >= 0 && !mine ? S('circle', { class: 'spark-dot', r: 4 }) : S('path', { class: mine ? 'spark live' : 'spark', d: 'M0 -11 L3 -3 L11 0 L3 3 L0 11 L-3 3 L-11 0 L-3 -3 Z' });
+              gSparks.append(S('g', { transform: `translate(${p.x} ${p.y})` }, shape));
             }
           }
         }
