@@ -215,9 +215,9 @@ export function buildBooks(scene, { anchorOf }) {
   const poly = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
   const layers = [
     // Footprint on the shelf.
-    { geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat: new THREE.MeshLambertMaterial({ color: '#ffffff', ...poly }), base: '#a98558', hot: '#d9b77e' },
+    { geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat: new THREE.MeshLambertMaterial({ color: '#ffffff', ...poly }), base: '#9a774e', hot: '#c4a26c' },
     // Silhouette on the back panel.
-    { geo: new THREE.PlaneGeometry(1, 1), mat: new THREE.MeshBasicMaterial({ color: '#ffffff', ...poly }), base: '#6f5238', hot: '#9a7a52' },
+    { geo: new THREE.PlaneGeometry(1, 1), mat: new THREE.MeshBasicMaterial({ color: '#ffffff', ...poly }), base: '#523d2b', hot: '#8a6c48' },
     // Tick on the shelf lip.
     { geo: new THREE.PlaneGeometry(1, 1), mat: new THREE.MeshBasicMaterial({ color: '#ffffff', ...poly }), base: '#8a6a2c', hot: '#ffe08a' },
   ];
@@ -475,7 +475,7 @@ export function buildBooks(scene, { anchorOf }) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: kind === 'gold' ? goldTex : paleTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       s.renderOrder = 4;
       scene.add(s);
-      glints.push({ s, it, t: 0, dur: kind === 'gold' ? 0.9 : 0.6, size: kind === 'gold' ? 0.55 : 0.32 });
+      glints.push({ s, it, t: 0, dur: kind === 'gold' ? 0.9 : 0.6, size: kind === 'gold' ? 0.4 : 0.28 });
     },
     update(dt) {
       clock += dt;

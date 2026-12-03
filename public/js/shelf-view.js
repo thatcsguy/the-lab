@@ -192,7 +192,7 @@ export class ShelfView extends HandsBase {
     if (next && (next.kind === 'pull' || next.kind === 'locked')) {
       // Ease the book out of the shelf for a better look.
       const P = this.books.slotWorld(this.c, next.s, next.b);
-      P.pos.add(_v.set(0, 0.012, next.kind === 'locked' ? 0.05 : 0.07).applyQuaternion(this.Q));
+      P.pos.add(_v.set(0, next.kind === 'locked' ? 0.002 : 0.012, next.kind === 'locked' ? 0.045 : 0.07).applyQuaternion(this.Q));
       P.quat.premultiply(_q.setFromAxisAngle(UP, next.kind === 'locked' ? 0.12 : 0.25));
       this.books.setOverride(next.b, P.pos, P.quat, true);
     }
@@ -325,11 +325,18 @@ export class ReadView extends HandsBase {
     super(opts);
     this.me = opts.me;
     this.hero = new HeroMotion();
+    // The lab fades back behind the book you're reading.
+    this.dim = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: '#0c0a08', transparent: true, opacity: 0, depthWrite: false }));
+    this.dim.visible = false;
+    this.dim.renderOrder = 3;
+    opts.books.mesh.parent.add(this.dim);
     canvas(opts.canvas, this);
   }
 
   open() {
     this.open_ = true;
+    this.dim.material.opacity = 0;
+    this.dim.visible = true;
     this.hero.has = false;
     this.lastPose = this.pose();
   }
@@ -339,6 +346,7 @@ export class ReadView extends HandsBase {
     this.lastPose = this.pose();
     this.releaseHands();
     this.open_ = false;
+    this.dim.visible = false;
     this.onClose(reason);
   }
 
@@ -376,6 +384,9 @@ export class ReadView extends HandsBase {
       this.hero.has = false;
       this.lastSel = sel;
     }
+    this.dim.material.opacity += (0.5 - this.dim.material.opacity) * Math.min(1, dt * 4);
+    this.dim.position.set(0, 0, -0.75).applyQuaternion(this.camera.quaternion).add(this.camera.position);
+    this.dim.quaternion.copy(this.camera.quaternion);
     placeHands(this.camera, this.books, this.lib.myStack(), sel, { pile: [0.0, -0.228, -0.5] });
     for (const b of this.lib.myStack()) this.books.setHidden(b, b === sel);
     if (sel >= 0) {

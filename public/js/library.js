@@ -159,6 +159,10 @@ function buildTable(k, t) {
 export function buildLibrary(scene) {
   const pools = [];
   let finaleOn = false;
+  // A warm light over the shelf wall that comes up when the library is done.
+  const fill = new THREE.PointLight('#ffcf8a', 0, 16, 1.2);
+  fill.visible = false;
+  scene.add(fill);
   const LIB = LAYOUT.library;
   const rect = LIB.rect;
   const kit = new Kit();
@@ -272,8 +276,10 @@ export function buildLibrary(scene) {
       const len = Math.hypot(x1 - x0, y1 - y0);
       mk.box(len, 0.004, 0.004, '#e9eee9', { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: -D.d / 2 + 0.04, rz: Math.atan2(y1 - y0, x1 - x0), center: true });
     };
-    for (const s of [-1, 1]) {
-      if (r() < 0.3) continue;
+    // Webs only in the right-hand corners: rows start on the left, so a tall
+    // volume I would poke through a web there.
+    for (const s of [1]) {
+      if (r() < 0.15) continue;
       const cx = s * (D.w / 2 - 0.06);
       const cy = innerOf(cab.kind).y1 - 0.01;
       const L = 0.09 + r() * 0.04;
@@ -432,8 +438,11 @@ export function buildLibrary(scene) {
     // Every case done: the whole wall glows, plaques shining one after another.
     finale(on) {
       finaleOn = on;
+      const sw = LIB.shelfWall;
+      fill.position.set(sw.x0 + 6 * sw.pitch, 2.6, sw.z - 2.6);
       out.forEach((o, i) => {
         if (o.plaque && on) o.shine = 1.6 + i * 0.18;
+        o.pulse = on ? -i * 0.18 : 99; // a wave of light runs along the wall
       });
       for (const p of pools) p.material.opacity = on ? 0.95 : 0.55;
     },
@@ -441,10 +450,17 @@ export function buildLibrary(scene) {
       if (out[c]) out[c].shine = 1.6;
     },
     update(dt) {
+      fill.intensity += ((finaleOn ? 2.2 : 0) - fill.intensity) * Math.min(1, dt * 0.8);
+      fill.visible = fill.intensity > 0.01;
       for (const o of out) {
+        let boost = 0;
+        if (o.pulse !== undefined && o.pulse < 1.4) {
+          o.pulse += dt;
+          if (o.pulse > 0) boost = Math.sin((Math.PI * Math.min(o.pulse, 1.2)) / 1.2);
+        }
         for (const R of o.rows) {
           R.k += ((R.on ? 1 : 0) - R.k) * Math.min(1, dt * 3);
-          R.wash.material.opacity = R.k * (finaleOn ? 1 : 0.75);
+          R.wash.material.opacity = R.k * ((finaleOn ? 1 : 0.75) + boost * 0.9);
           R.wash.visible = R.k > 0.01;
         }
         if (o.shine > 0) {
