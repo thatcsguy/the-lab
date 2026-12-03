@@ -114,8 +114,8 @@ export default {
     // ---- Switches: steel plate, chrome collar, a black toggle with a cream tip.
     const plateGeo = new THREE.BoxGeometry(p * 0.42, p * 0.5, 0.008);
     const collarGeo = new THREE.CylinderGeometry(p * 0.1, p * 0.11, 0.018, 14).rotateX(Math.PI / 2);
-    const leverGeo = new THREE.CylinderGeometry(p * 0.04, p * 0.055, p * 0.34, 10).translate(0, p * 0.17, 0);
-    const tipGeo = new THREE.SphereGeometry(p * 0.065, 12, 8);
+    const leverGeo = new THREE.CylinderGeometry(p * 0.04, p * 0.055, p * 0.27, 10).translate(0, p * 0.135, 0);
+    const tipGeo = new THREE.SphereGeometry(p * 0.06, 12, 8);
     const plateMat = toon('#a9b3ba');
     const collarMat = toon('#d5dde2');
     const leverMat = toon('#24282c');
@@ -131,7 +131,7 @@ export default {
       const tipMat = toon('#ece4cf');
       const lever = inked(new THREE.Mesh(leverGeo, leverMat));
       const tip = inked(new THREE.Mesh(tipGeo, tipMat));
-      tip.position.y = p * 0.34;
+      tip.position.y = p * 0.27;
       pivot.add(lever, tip);
       pivot.rotation.x = flips[i] ? UP : DOWN;
       group.add(plate, collar, pivot);

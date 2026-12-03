@@ -236,7 +236,7 @@ export function fuseDimsOf(big) {
 export function fuseGrid(big, n) {
   const D = fuseDimsOf(big);
   const pitch = big ? 0.17 : { 3: 0.15, 4: 0.118, 5: 0.096 }[n] ?? 0.1;
-  const py = pitch * (big ? 1.15 : 1.22); // cells are taller than wide: lamp over toggle
+  const py = pitch * (big ? 1.25 : 1.32); // cells are taller than wide: lamp over toggle
   const cy0 = D.y0 + (big ? 0.48 : 0.36);
   const x0 = -((n - 1) * pitch) / 2;
   const y0 = cy0 + ((n - 1) * py) / 2; // row 0 is the top row
@@ -248,8 +248,8 @@ export function fuseGrid(big, n) {
     cy0,
     boardZ: D.boardZ,
     cell,
-    lamp: (i) => ({ x: cell(i).x, y: cell(i).y + py * 0.33 }),
-    sw: (i) => ({ x: cell(i).x, y: cell(i).y - py * 0.17 }),
+    lamp: (i) => ({ x: cell(i).x, y: cell(i).y + py * 0.36 }),
+    sw: (i) => ({ x: cell(i).x, y: cell(i).y - py * 0.2 }),
     // Which cell a board point is in (or -1).
     at(x, y) {
       const c = Math.round((x - x0) / pitch);
