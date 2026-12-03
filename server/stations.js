@@ -214,6 +214,8 @@ export class StationManager {
     for (const e of this.entries) {
       const st = data.stations?.[e.def.id];
       if (!st || st.tier !== e.def.tier) continue;
+      // An unsolved board from an older generator is dealt again.
+      if (PUZZLES[e.def.type].gen && st.gen !== PUZZLES[e.def.type].gen && !st.solved) continue;
       try {
         const puz = PUZZLES[e.def.type];
         e.state = st;

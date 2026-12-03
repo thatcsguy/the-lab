@@ -6,7 +6,9 @@
 // gap on a shelf and it slides in for a look; click to put it there. Point at
 // a book on the shelf and it eases out; click to take it (books in their
 // exact place are locked and only wobble). Click a book in your arms, or
-// scroll, to hold up a different one.
+// scroll, to hold up a different one. The camera holds a fixed framing; a
+// tall case has an upper and a lower one, and resting the pointer on the top
+// or bottom edge over the case glides to the other.
 //
 // ReadView: F with books in your arms and nothing in front of you. Your eyes
 // drop to the book in your hands. Click or scroll to turn to the next one.
@@ -22,6 +24,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const HERO_AT = [0.33, -0.1, -0.56];
+const SHELF_FOV = 50;
+const SHELF_DIST = 1.32;
 const TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const TILT_BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.14);
 
@@ -128,9 +132,10 @@ export class ShelfView extends HandsBase {
     this.pending = -1;
     this.open_ = true;
     this.hero.has = false;
-    // Start at the top, under the brass plaque, until the pointer moves.
-    this.camY = this.kind === 'trolley' ? 1.3 : this.D.h + 0.04 - 1.32 * Math.tan((25 * Math.PI) / 180);
-    this.still = true;
+    // Start on the upper shelves, under the brass plaque.
+    this.stop = 0;
+    this.edgeT = 0;
+    this.camY = this.kind === 'trolley' ? 1.3 : this.stops()[0];
     this.lastPose = this.pose();
   }
 
@@ -246,31 +251,55 @@ export class ShelfView extends HandsBase {
     this.pick();
   }
 
+  // Camera heights of the fixed framings, top first. One if the case fits.
+  stops() {
+    const half = SHELF_DIST * Math.tan(((SHELF_FOV / 2) * Math.PI) / 180);
+    const bot = innerOf(this.kind).y0 - 0.04;
+    const top = this.D.h + 0.04;
+    if (top - bot <= 2 * half) return [(top + bot) / 2];
+    return [top - half, bot + half];
+  }
+
+  // Pointer resting in the top or bottom edge band, over the case, for a
+  // moment: glide to the next framing that way.
+  edgeScroll(dt) {
+    const n = this.kind === 'trolley' ? 1 : this.stops().length;
+    const band = Math.abs(this.mouse.y) > 0.86 && this.handHover < 0 ? Math.sign(this.mouse.y) : 0;
+    const p = band ? this.local() : null;
+    const over = p && Math.abs(p.x) < this.D.w / 2 + 0.05;
+    const next = this.stop - (over ? band : 0);
+    if (!over || next < 0 || next >= n) {
+      this.edgeT = 0;
+      return;
+    }
+    this.edgeT += dt;
+    if (this.edgeT > 0.18) {
+      this.stop = next;
+      this.edgeT = 0;
+    }
+  }
+
   pose() {
     if (!this.open_) return this.lastPose;
-    const FOV = 50;
+    const FOV = SHELF_FOV;
     let pos;
     let at;
     if (this.kind === 'trolley') {
       // Looking down onto the trolley's two tiers.
-      pos = new THREE.Vector3(this.mouse.x * 0.05, 1.3, this.D.d / 2 + 0.95).applyMatrix4(this.M);
-      at = new THREE.Vector3(this.mouse.x * 0.08, 0.45, 0).applyMatrix4(this.M);
+      pos = new THREE.Vector3(0, 1.3, this.D.d / 2 + 0.95).applyMatrix4(this.M);
+      at = new THREE.Vector3(0, 0.45, 0).applyMatrix4(this.M);
     } else {
-      // The camera rides up and down the case with the pointer, so that the
-      // shelf under the pointer is the shelf it maps to: pointer at the top of
-      // the screen = the top of the case, at the bottom = the plinth.
-      const dist = 1.32;
-      const half = dist * Math.tan(((FOV / 2) * Math.PI) / 180);
-      const bot = innerOf(this.kind).y0 - 0.04;
-      const top = this.D.h + 0.04;
-      let want = (top + bot) / 2;
-      if (top - bot > 2 * half) {
-        const ym = bot + ((this.mouse.y + 1) / 2) * (top - bot);
-        want = Math.min(top - half, Math.max(bot + half, ym - this.mouse.y * half));
-      }
-      if (!this.still) this.camY += (want - this.camY) * 0.12;
-      pos = new THREE.Vector3(this.mouse.x * 0.06, this.camY, this.D.d / 2 + dist).applyMatrix4(this.M);
-      at = new THREE.Vector3(this.mouse.x * 0.1, this.camY, this.D.d / 2).applyMatrix4(this.M);
+      // A tall case is seen in two fixed framings (upper and lower shelves).
+      // The camera holds still; it only glides to the other framing when you
+      // rest the pointer at the top or bottom edge over the case.
+      const want = this.stops()[this.stop] ?? this.camY;
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - (this.poseT ?? now)) / 1000);
+      this.poseT = now;
+      this.camY += (want - this.camY) * (1 - Math.exp(-dt * 7));
+      if (Math.abs(want - this.camY) < 1e-4) this.camY = want;
+      pos = new THREE.Vector3(0, this.camY, this.D.d / 2 + SHELF_DIST).applyMatrix4(this.M);
+      at = new THREE.Vector3(0, this.camY, this.D.d / 2).applyMatrix4(this.M);
     }
     return (this.lastPose = { pos, look: at, fov: FOV });
   }
@@ -279,6 +308,7 @@ export class ShelfView extends HandsBase {
   afterCamera(dt) {
     if (!this.open_) return;
     this.clock += dt;
+    this.edgeScroll(dt);
     this.pick();
     const sel = this.lib.sel();
     if (sel !== this.lastSel) {
@@ -373,7 +403,7 @@ export class ReadView extends HandsBase {
     const fx = -Math.sin(m.yaw);
     const fz = -Math.cos(m.yaw);
     const pos = new THREE.Vector3(m.x + fx * 0.05, m.y + 1.55, m.z + fz * 0.05);
-    const look = new THREE.Vector3(m.x + fx * 1.0 + this.mouse.x * 0.08, m.y + 1.28 + this.mouse.y * 0.06, m.z + fz * 1.0);
+    const look = new THREE.Vector3(m.x + fx * 1.0, m.y + 1.28, m.z + fz * 1.0);
     return (this.lastPose = { pos, look, fov: 55 });
   }
 
@@ -404,7 +434,6 @@ export class ReadView extends HandsBase {
 function canvas(el, view) {
   el.addEventListener('pointermove', (e) => {
     view.ndc(e);
-    view.still = false;
     if (view.isOpen) view.pick();
   });
   el.addEventListener('pointerdown', (e) => {

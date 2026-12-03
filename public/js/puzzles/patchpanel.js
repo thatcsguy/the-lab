@@ -1,22 +1,36 @@
 // Patch Panel, in the world. Plugs sit in sockets on the cabinet's pegboard,
-// joined by taut cables. Click a plug to pull it out, click another to swap
+// joined by thin cables. Click a plug to pull it out, click another to swap
 // them. Crossing cables burn red and spark; the board is clean when none cross.
 // Swaps show at once and are confirmed by the server.
+//
+// Cables hang with a slight sag, all with the same curvature, so the drawn
+// curves cross exactly when the straight runs the rules use do (two parabolas
+// with the same curvature differ by a straight line, so they cross at most
+// once, and the sag is kept smaller than any plug's gap to a foreign cable).
+// Where two cables cross, the upper one lifts off the lower so it's clear
+// which is on top.
 import * as THREE from 'three';
 import { segmentsCross } from '/shared/puzzles/patchpanel.js';
 import { patchCabinetKit } from '../props.js';
-import { ease, solid, inked, toon, stretch, unitCylinder } from './kit3d.js';
+import { ease, solid, inked, toon } from './kit3d.js';
 
 const SCALE = 1 / 900; // metres per board unit
 const FACE_Z = 0.297; // 2 mm proud of the pegboard
 const PLUG_LEN = 0.035;
 const PULL = 0.05;
 const HIT_R = 40; // board units (~4.5 cm)
+const PLUG_R = 0.018;
 const OK = new THREE.Color('#d8d2c0');
 const WARM = new THREE.Color('#ffb02e'); // exactly one crossing
 const BAD = new THREE.Color('#ff4d5e'); // two or more
 const WHITE = new THREE.Color('#ffffff');
-const CABLE_R = 0.007;
+const CABLE_R = 0.0035; // half the old thickness
+const INK_W = 0.0016;
+const SAG_MAX = 11; // board units of drop at the middle of the widest possible span
+const SAG_K0 = SAG_MAX / 330 ** 2; // drop = k * (x - x0) * (x1 - x), board units
+const LIFT = 0.011; // metres the upper cable rises at a crossing
+const DIP = 0.003; // and the lower one settles
+const LIFT_W = 26; // board units, half-width of the lift bump
 const GOOD = new THREE.Color('#5fd35f');
 
 let cabinetGeo = null;
@@ -67,11 +81,83 @@ function heatOf(holes, edges, at) {
   return { count, pairs, n: pairs.length };
 }
 
-function intersection(a, b, c, d) {
-  const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
-  if (!den) return null;
-  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den;
-  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+// A sagging cable in board units: the straight run plus a drop that only
+// depends on horizontal position (a vertical cable hangs straight).
+function sagAt(A, B, k, t) {
+  const x = A.x + (B.x - A.x) * t;
+  const y = A.y + (B.y - A.y) * t;
+  const x0 = Math.min(A.x, B.x);
+  const x1 = Math.max(A.x, B.x);
+  return { x, y: y + k * (x - x0) * (x1 - x) };
+}
+
+// The largest common sag that keeps every curve on the same side of every
+// plug it doesn't end at, so the picture never disagrees with the rules.
+function safeSag(holes, edges, at) {
+  let k = SAG_K0;
+  for (const [a, b] of edges) {
+    const A = holes[at[a]];
+    const B = holes[at[b]];
+    const x0 = Math.min(A.x, B.x);
+    const x1 = Math.max(A.x, B.x);
+    if (x1 - x0 < 1) continue;
+    for (let h = 0; h < holes.length; h++) {
+      if (h === at[a] || h === at[b]) continue;
+      const P = holes[h];
+      if (P.x <= x0 || P.x >= x1) continue;
+      const lineY = A.y + ((B.y - A.y) * (P.x - A.x)) / (B.x - A.x);
+      const shape = (P.x - x0) * (x1 - P.x);
+      k = Math.min(k, (0.7 * Math.abs(P.y - lineY)) / shape);
+    }
+  }
+  return k;
+}
+
+// Where two sagging cables cross: params along each and the board point.
+const SAMPLES = 24;
+function curveCross(A, B, C, D, k) {
+  let pa = sagAt(A, B, k, 0);
+  for (let i = 1; i <= SAMPLES; i++) {
+    const pb = sagAt(A, B, k, i / SAMPLES);
+    let pc = sagAt(C, D, k, 0);
+    for (let j = 1; j <= SAMPLES; j++) {
+      const pd = sagAt(C, D, k, j / SAMPLES);
+      const den = (pb.x - pa.x) * (pd.y - pc.y) - (pb.y - pa.y) * (pd.x - pc.x);
+      if (den) {
+        const u = ((pc.x - pa.x) * (pd.y - pc.y) - (pc.y - pa.y) * (pd.x - pc.x)) / den;
+        const v = ((pc.x - pa.x) * (pb.y - pa.y) - (pc.y - pa.y) * (pb.x - pa.x)) / den;
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+          return { t1: (i - 1 + u) / SAMPLES, t2: (j - 1 + v) / SAMPLES, p: { x: pa.x + (pb.x - pa.x) * u, y: pa.y + (pb.y - pa.y) * u } };
+        }
+      }
+      pc = pd;
+    }
+    pa = pb;
+  }
+  return null;
+}
+
+// The 3D curve a cable's tube is swept along, in station space.
+class CableCurve extends THREE.Curve {
+  constructor() {
+    super();
+    this.A = { x: 0, y: 0 };
+    this.B = { x: 0, y: 0 };
+    this.zA = 0;
+    this.zB = 0;
+    this.k = 0;
+    this.bumps = []; // { t, h } with h in metres
+    this.len = 1;
+  }
+  getPoint(t, out = new THREE.Vector3()) {
+    const p = sagAt(this.A, this.B, this.k, t);
+    let z = this.zA + (this.zB - this.zA) * t;
+    for (const b of this.bumps) {
+      const d = ((t - b.t) * this.len) / LIFT_W;
+      z += b.h * Math.exp(-d * d);
+    }
+    return out.set((p.x - 360) * SCALE, 1.2 + (230 - p.y) * SCALE, z);
+  }
 }
 
 export default {
@@ -96,8 +182,8 @@ export default {
     group.add(solid(cabinetGeo));
 
     // Sockets, each with its own ring so hover can light it.
-    const socketGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.008, 18).rotateX(Math.PI / 2);
-    const ringGeo = new THREE.TorusGeometry(0.027, 0.004, 6, 20);
+    const socketGeo = new THREE.CylinderGeometry(PLUG_R + 0.004, PLUG_R + 0.004, 0.008, 18).rotateX(Math.PI / 2);
+    const ringGeo = new THREE.TorusGeometry(PLUG_R + 0.005, 0.004, 6, 20);
     const socketMat = toon('#2a211a');
     const rings = view.holes.map((h) => {
       const s = new THREE.Mesh(socketGeo, socketMat);
@@ -110,8 +196,8 @@ export default {
     });
 
     // Plugs: a cream body with a dark terminal post the cables clip onto.
-    const bodyGeo = new THREE.CylinderGeometry(0.021, 0.021, PLUG_LEN, 16).rotateX(Math.PI / 2).translate(0, 0, PLUG_LEN / 2);
-    const postGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.024, 12).rotateX(Math.PI / 2);
+    const bodyGeo = new THREE.CylinderGeometry(PLUG_R, PLUG_R, PLUG_LEN, 16).rotateX(Math.PI / 2).translate(0, 0, PLUG_LEN / 2);
+    const postGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.024, 12).rotateX(Math.PI / 2);
     const postMat = toon('#16211d');
     const plugs = at.map(() => {
       const g = new THREE.Group();
@@ -124,15 +210,46 @@ export default {
       return { g, mat, pos: { x: 0, y: 0 }, out: 0, outTo: 0, bulge: 0, pushed: false };
     });
 
-    // Cables: straight and taut, with an ink shell like everything else in the room.
-    const cables = view.edges.map((e, i) => {
+    // Cables: thin sagging tubes with an ink shell like everything else in
+    // the room, rebuilt only when their shape changes.
+    const cables = view.edges.map(() => {
       const mat = new THREE.MeshBasicMaterial({ color: OK.clone(), transparent: true });
       const inkMat = new THREE.MeshBasicMaterial({ color: '#1a1420', side: THREE.BackSide, transparent: true });
-      const m = new THREE.Mesh(unitCylinder, mat);
-      const ink = new THREE.Mesh(unitCylinder, inkMat);
+      const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      const ink = new THREE.Mesh(new THREE.BufferGeometry(), inkMat);
       group.add(ink, m);
-      return { m, ink, mat, inkMat, z: PLUG_LEN + 0.003 + (i % 3) * 0.006, op: 1, flash: 0 };
+      return { m, ink, mat, inkMat, curve: new CableCurve(), key: '', lifts: [], amp: 0, op: 1, flash: 0 };
     });
+    let sagK = safeSag(view.holes, view.edges, at);
+    let sagShown = sagK;
+    let crossPts = []; // [{ i, j, t1, t2, p }] for the board as it stands
+
+    function rebuild(C) {
+      const c = C.curve;
+      const len = Math.hypot(c.B.x - c.A.x, c.B.y - c.A.y);
+      c.len = Math.max(1, len);
+      const segs = Math.max(8, Math.min(64, Math.round(len / 9)));
+      C.m.geometry.dispose();
+      C.ink.geometry.dispose();
+      C.m.geometry = new THREE.TubeGeometry(c, segs, CABLE_R, 6, false);
+      C.ink.geometry = new THREE.TubeGeometry(c, segs, CABLE_R + INK_W, 6, false);
+    }
+
+    // Which cable rides over which at each crossing. The later cable of the
+    // pair goes on top, so the order is stable as you work.
+    function findCrossings() {
+      crossPts = [];
+      for (const C of cables) C.lifts = [];
+      for (const [i, j] of heat.pairs) {
+        const [a, b] = view.edges[i];
+        const [c, d] = view.edges[j];
+        const X = curveCross(plugs[a].pos, plugs[b].pos, plugs[c].pos, plugs[d].pos, sagShown);
+        if (!X) continue;
+        crossPts.push({ i, j, ...X });
+        cables[j].lifts.push({ t: X.t2, h: LIFT });
+        cables[i].lifts.push({ t: X.t1, h: -DIP });
+      }
+    }
 
     // Sparks at crossings.
     const sparkMat = new THREE.SpriteMaterial({ map: sparkTexture(), transparent: true, depthWrite: false });
@@ -191,6 +308,7 @@ export default {
       const before = heat.count;
       const old = new Set(heat.pairs.map(([i, j]) => `${i},${j}`));
       heat = heatOf(view.holes, view.edges, at);
+      sagK = safeSag(view.holes, view.edges, at);
       heat.count.forEach((c, i) => {
         if (before[i] > 0 && c === 0) cables[i].flash = 1;
       });
@@ -262,17 +380,31 @@ export default {
       });
       rings.forEach((m, h) => m.color.set(hover >= 0 && at[hover] === h && !anims.length ? '#ffd23f' : '#8d99a6'));
       const kc = 1 - Math.exp(-dt * 12);
+      // While plugs fly, the cables lie flat; once they land the sag settles
+      // to what's safe for the new board and the crossings lift.
+      const flying = anims.length > 0;
+      sagShown += ((flying ? Math.min(sagShown, sagK) : sagK) - sagShown) * kc;
+      if (!flying) findCrossings();
       cables.forEach((C, i) => {
         const [a, b] = view.edges[i];
-        const A = plugs[a].g.position.clone();
-        const B = plugs[b].g.position.clone();
-        A.z += C.z;
-        B.z += C.z;
-        stretch(C.m, A, B, CABLE_R);
-        stretch(C.ink, A, B, CABLE_R + 0.0025);
+        const c = C.curve;
+        C.amp += ((flying || wave != null ? 0 : 1) - C.amp) * kc;
+        if (C.amp < 0.01 && flying) C.amp = 0;
+        c.A = plugs[a].pos;
+        c.B = plugs[b].pos;
+        c.zA = plugs[a].g.position.z + PLUG_LEN + 0.003;
+        c.zB = plugs[b].g.position.z + PLUG_LEN + 0.003;
+        c.k = sagShown;
+        if (!flying) c.bumps = C.lifts.map((L) => ({ t: L.t, h: L.h * C.amp }));
+        else for (const B of c.bumps) B.h *= 1 - kc;
+        const key = [c.A.x, c.A.y, c.B.x, c.B.y, c.zA, c.zB, c.k * 1e6, ...c.bumps.flatMap((B) => [B.t, B.h * 1e4])].map((v) => v.toFixed(2)).join(',');
+        if (key !== C.key) {
+          C.key = key;
+          rebuild(C);
+        }
         const mine = !focus.size || focus.has(a) || focus.has(b);
-        const c = heat.count[i];
-        let col = c === 0 ? OK : c === 1 ? WARM : BAD;
+        const n = heat.count[i];
+        let col = n === 0 ? OK : n === 1 ? WARM : BAD;
         if (wave != null && (done || clock - wave > (((plugs[a].pos.x + plugs[b].pos.x) / 2 / 720) * 400))) col = GOOD;
         C.mat.color.copy(col);
         if (C.flash > 0) {
@@ -288,11 +420,9 @@ export default {
       // Sparks: one per crossing; new ones flare and settle.
       let used = 0;
       if (!anims.length && wave == null) {
-        for (const [i, j] of heat.pairs) {
+        for (const { i, j, p } of crossPts) {
           const [a, b] = view.edges[i];
           const [c, d] = view.edges[j];
-          const p = intersection(plugs[a].pos, plugs[b].pos, plugs[c].pos, plugs[d].pos);
-          if (!p) continue;
           let s = sparks[used];
           if (!s) {
             s = new THREE.Sprite(sparkMat);
@@ -304,11 +434,11 @@ export default {
           s.visible = true;
           const isMine = focus.has(a) || focus.has(b) || focus.has(c) || focus.has(d);
           const quiet = focus.size && !isMine;
-          s.position.copy(toLocal(p, FACE_Z + PLUG_LEN + 0.03));
+          s.position.copy(toLocal(p, FACE_Z + PLUG_LEN + 0.03 + LIFT));
           const born = sparkBorn.get(`${i},${j}`);
           const flare = born != null && clock - born < 150 ? 2 - (clock - born) / 150 : 1;
           const flick = 0.85 + 0.15 * Math.sin(clock / 45 + i * 7 + j * 3);
-          s.scale.setScalar((quiet ? 0.03 : isMine ? 0.075 : 0.06) * flick * flare);
+          s.scale.setScalar((quiet ? 0.02 : isMine ? 0.05 : 0.038) * flick * flare); // small enough to see the cables through
         }
       }
       for (let k = used; k < sparks.length; k++) sparks[k].visible = false;
