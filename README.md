@@ -5,8 +5,10 @@ A multiplayer browser game about being the cleaning crew for a mad scientist's l
 The lab is a 92 x 52 m room with three wings and a break room. Each wing holds 100 puzzle
 stations of one kind: the **Wet Lab** (Decanting Rack), the **Switch Room** (Patch Panel) and
 the **Glassworks** (Shard Table). Everything starts filthy. Walk up to a station, press
-<kbd>F</kbd> and the camera moves in while a work-order panel opens with the puzzle. Other
-players see you working there and the station's progress lamp, but not the puzzle itself.
+<kbd>F</kbd> and the camera moves in to your own eyes at the bench: you work the real 3D
+objects with the mouse (lift and pour vials, pull and swap plugs, drag shards on the light
+table). There are no panels, counters or hint text. Other players see you working there and
+the station's progress lamp, but not the puzzle itself.
 Solved stations turn green, lose their mess, and the whole lab brightens as it gets cleaner.
 
 ## Run it locally
@@ -40,7 +42,7 @@ Dev commands are on unless `LAB_DEV=0` or `NODE_ENV=production`.
 | `?station=dec-017` | Join next to that station (`&open=1` also starts working on it) |
 | `?solve=120&partial=60` | Fully solve 120 random stations and half-solve 60 more |
 | `?cam=overview` | Top-down view of the whole lab |
-| `?hud=0` | Hide the HUD |
+| `?hud=0` | No-op (there is no HUD any more) |
 
 From the browser console: `lab.dev.goto('pat-004')`, `lab.dev.open('shd-010')`,
 `lab.dev.solve(50, 20)`, `lab.dev.reset()`, `lab.dev.overviewOn(true)`.
@@ -61,7 +63,12 @@ These follow the WoW / FFXIV "legacy" layout:
 | Space | Jump (you can hop onto benches) |
 | 1 / 2 / 3 | Wave / cheer / shrug |
 | F | Work on the station you're next to (or press the big red button) |
-| Esc / F | Step away from a station |
+| Left click / drag | At a station: pick up, pour, swap, drag. Wheel turns a shard on the rotated tier |
+| Hold the red lever | Restart the station (0.6 s hold) |
+| Esc, F, right click or any movement key | Step away from a station |
+
+The only on-screen help is a pictogram staff notice on the break-room wall, and a small F
+keycap over a station for your first few visits.
 
 The camera swings back behind you as you walk, unless you're holding a mouse button. It
 also pulls in when a wall or shelf is in the way.
@@ -84,9 +91,9 @@ public/              The client (plain ES modules, Three.js via an import map)
   js/scene.js        Room shell, furniture, clutter, signs, scoreboard, grime, lighting
   js/stations.js     Instanced station props + progress beacons (about 30 draw calls)
   js/props.js        The 3D props per puzzle type (base, 3 mess layers, clean layer)
-  js/puzzle-ui.js    The zoomed-in work-order panel
-  js/puzzles/*.js    One 2D (SVG) panel per puzzle type
-  js/hud.js, dev.js  Progress pill, dev/screenshot helpers
+  js/station-view.js Working at a station in the world: close-up camera, picking, lever, solve
+  js/puzzles/*.js    One live 3D station per puzzle type (kit3d.js holds the shared bits)
+  js/dev.js          Dev/screenshot helpers
 docs/                Design notes and plans
 test/                node:test tests
 ```
@@ -133,7 +140,8 @@ The server holds the authoritative state, but it stays light so it is easy to ch
 
 1. Write `shared/puzzles/<type>.js` with `generate`, `apply`, `progress`, `view`, `devSolve`
    and register it in `shared/puzzles/index.js`.
-2. Write the panel in `public/js/puzzles/<type>.js` and register it in `public/js/puzzles/index.js`.
+2. Write the live station in `public/js/puzzles/<type>.js` (see the contract at the top of
+   `station-view.js`) and register it in `public/js/puzzles/index.js`.
 3. Add a prop builder in `public/js/props.js` (base, three mess layers, clean) and a beacon anchor.
 4. Add a zone for it in `shared/layout/lab.js`.
 

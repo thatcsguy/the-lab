@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PUZZLES } from '../shared/puzzles/index.js';
-import decanting from '../shared/puzzles/decanting.js';
+import decanting, { canPourView } from '../shared/puzzles/decanting.js';
 import patchpanel, { crossings } from '../shared/puzzles/patchpanel.js';
 import shards, { TARGET } from '../shared/puzzles/shards.js';
 
@@ -33,6 +33,21 @@ test('decanting: illegal pours are rejected and there is no undo', () => {
   // Pouring from an empty vial is never legal.
   const empty = s.vials.findIndex((v) => v.length === 0);
   assert.equal(decanting.apply(s, { op: 'pour', from: empty, to: 0 }).ok, false);
+});
+
+test('decanting: the client-side pour check agrees with the server', () => {
+  for (const seed of SEEDS.slice(0, 4)) {
+    for (const tier of Object.keys(decanting.TIERS)) {
+      const s = decanting.generate(seed, tier);
+      const v = decanting.view(s);
+      for (let a = 0; a < v.vials.length; a++) {
+        for (let b = 0; b < v.vials.length; b++) {
+          const ok = decanting.apply(structuredClone(s), { op: 'pour', from: a, to: b }).ok;
+          assert.equal(canPourView(v.vials, v.cap, a, b), ok, `${tier} ${a}->${b}`);
+        }
+      }
+    }
+  }
 });
 
 test('decanting: hidden layers stay revealed, even after a restart', () => {

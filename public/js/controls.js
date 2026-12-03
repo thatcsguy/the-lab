@@ -11,6 +11,8 @@
 import { MOVE, PLAYER_RADIUS, clampToRoom, hitsCollider, groundHeight, wrapAngle } from '/shared/lab-layout.js';
 
 const MOUSE_SENS = 0.005;
+// Keys reported once per press (movement keys too: they step you away from a station).
+const ONE_SHOT = new Set(['KeyF', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 const PITCH_MIN = -0.35;
 const PITCH_MAX = 1.35;
 const ZOOM_MIN = 1.5;
@@ -61,7 +63,7 @@ export class Controls {
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.code === 'Space') e.preventDefault();
-      if (!e.repeat && ['KeyF', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code)) this.pressed.push(e.code);
+      if (!e.repeat && ONE_SHOT.has(e.code)) this.pressed.push(e.code);
       this.keys.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));

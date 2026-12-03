@@ -101,25 +101,40 @@ const grimeTexture = () =>
     }
   });
 
-function textSprite(text, color) {
+// Wordless "F" keycap shown over a station you can work on.
+function keycapSprite() {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 96;
+  c.width = c.height = 64;
   const g = c.getContext('2d');
-  g.font = '900 54px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
+  const rr = (x, y, w, h, r) => {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+  };
+  g.fillStyle = '#16211d';
+  rr(6, 8, 52, 52, 12);
+  g.fill();
+  g.fillStyle = '#f4efe2';
+  rr(8, 6, 48, 46, 10);
+  g.fill();
+  g.fillStyle = '#16211d';
+  g.font = '900 30px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.lineWidth = 12;
-  g.strokeStyle = '#16211d';
-  g.strokeText(text, 128, 50);
-  g.fillStyle = color;
-  g.fillText(text, 128, 50);
+  g.fillText('F', 32, 30);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  sp.scale.set(1.6, 0.6, 1);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false }));
+  sp.scale.set(0.035, 0.035, 1);
+  sp.renderOrder = 50;
   return sp;
 }
+
+// Which instanced layers are swapped out for the live station you work at.
+const LIVE_HIDES = {
+  decanting: { base: true, mess: [true, true, true], clean: true, glow: true },
+  patchpanel: { base: true, mess: [false, true, true], clean: true, glow: true },
+  shards: { base: false, mess: [false, true, true], clean: true, glow: false },
+};
 
 export function buildStations(scene) {
   const zoneColor = Object.fromEntries(LAYOUT.zones.map((z) => [z.id, new THREE.Color(z.color ?? '#ffffff')]));
@@ -268,57 +283,60 @@ export function buildStations(scene) {
   parts.frustumCulled = false;
   scene.add(parts);
   let nextPart = 0;
-  const popups = []; // { sprite, t0, y0 }
-  const CONFETTI = ['#ff5d73', '#4fa8ff', '#ffd23f', '#5fd35f', '#b07cff', '#ff9f43', '#ffffff'].map((c) => new THREE.Color(c));
+  const WHITE = new THREE.Color('#ffffff');
 
+  // A soft sparkle in white and the zone colour: this spot is clean now.
   function celebrate(idx) {
     const s = STATIONS[idx];
     if (!s) return;
-    const L = lampAt[idx];
-    for (let k = 0; k < 70; k++) {
+    const zc = zoneColor[s.zone];
+    for (let k = 0; k < 24; k++) {
       const i = nextPart;
       nextPart = (nextPart + 1) % MAXP;
       const a = Math.random() * Math.PI * 2;
-      const sp = 1 + Math.random() * 2.2;
-      partPos.set([s.x, s.y + 0.4, s.z], i * 3);
-      partVel.set([Math.cos(a) * sp * 0.6, 2.5 + Math.random() * 3, Math.sin(a) * sp * 0.6], i * 3);
-      const c = CONFETTI[k % CONFETTI.length];
+      const sp = 0.4 + Math.random() * 0.9;
+      partPos.set([s.x + Math.cos(a) * 0.3, s.y + 0.2, s.z + Math.sin(a) * 0.3], i * 3);
+      partVel.set([Math.cos(a) * sp * 0.5, 1.0 + Math.random() * 1.2, Math.sin(a) * sp * 0.5], i * 3);
+      const c = k % 2 ? zc : WHITE;
       partCol.set([c.r, c.g, c.b], i * 3);
-      partLife[i] = 1.4 + Math.random() * 0.6;
+      partLife[i] = 0.9 + Math.random() * 0.4;
     }
-    const sprite = textSprite('CLEAN!', '#5be37a');
-    sprite.position.copy(L).y += 0.5;
-    scene.add(sprite);
-    popups.push({ sprite, t0: performance.now(), y0: L.y + 0.5 });
   }
 
   // ---- State -----------------------------------------------------------------
+  let active = -1; // the one station replaced by a live Group
   const steps = new Array(N).fill(0);
   const occ = new Array(N).fill(0);
+  const occColor = new Array(N).fill(null);
+  const cue = keycapSprite();
+  cue.visible = false;
+  scene.add(cue);
   const pops = new Map(); // idx -> start time
   const col = new THREE.Color();
   const near = new Array(N).fill(false); // beacon hidden because the camera is right on it
   const dirty = new Set();
   let needFlush = false;
 
-  function setStation(idx, step, occupant, occColor) {
+  function setStation(idx, step, occupant, occColorIn) {
     const sl = slot.get(idx);
     if (!sl) return;
     const T = byType.get(sl.type);
     steps[idx] = step;
     occ[idx] = occupant;
+    occColor[idx] = occColorIn;
     const solved = step >= 10;
     const m = solved ? straight[idx] : crooked[idx];
-    T.base.setMatrixAt(sl.i, m);
-    T.glow?.setMatrixAt(sl.i, m);
-    T.mess.forEach((ms, k) => ms.setMatrixAt(sl.i, step >= MESS_HIDE_AT[k] ? ZERO : m));
-    T.clean.setMatrixAt(sl.i, solved ? m : ZERO);
+    const live = idx === active ? LIVE_HIDES[sl.type] : null;
+    T.base.setMatrixAt(sl.i, live?.base ? ZERO : m);
+    T.glow?.setMatrixAt(sl.i, live?.glow ? ZERO : m);
+    T.mess.forEach((ms, k) => ms.setMatrixAt(sl.i, step >= MESS_HIDE_AT[k] || live?.mess[k] ? ZERO : m));
+    T.clean.setMatrixAt(sl.i, solved && !live?.clean ? m : ZERO);
     // Grime shrinks as the work progresses rather than popping off.
     const g = 1 - step / 10;
     grime.setMatrixAt(idx, g <= 0 ? ZERO : m4.copy(grimeAt[idx]).multiply(scaleM.makeScale(g, 1, g)));
     shine.setMatrixAt(idx, solved ? shineAt[idx] : ZERO);
     if (occupant) {
-      const c = new THREE.Color(occColor ?? '#bfe6ff');
+      const c = new THREE.Color(occColorIn ?? '#bfe6ff');
       halos.setColorAt(idx, c);
       rings.setColorAt(idx, c);
     } else {
@@ -374,6 +392,21 @@ export function buildStations(scene) {
       if (step >= 10 && was < 10) pops.set(idx, performance.now());
     },
     celebrate,
+    // Swap one station's instanced layers out for a live Group (-1 for none).
+    setActive(idx) {
+      const prev = active;
+      active = idx;
+      for (const i of [prev, idx]) if (i >= 0) setStation(i, steps[i], occ[i], occColor[i]);
+      flush();
+    },
+    matrixOf(idx) {
+      return steps[idx] >= 10 ? straight[idx] : crooked[idx];
+    },
+    // The F keycap over a usable station or button (null hides it).
+    setCue(pos) {
+      cue.visible = !!pos;
+      if (pos) cue.position.copy(pos);
+    },
     steps,
     occ,
     lampAt,
@@ -421,27 +454,13 @@ export function buildStations(scene) {
         if (partLife[i] <= 0) continue;
         live = true;
         partLife[i] -= dt;
-        partVel[i * 3 + 1] -= 6 * dt;
+        partVel[i * 3 + 1] -= 2.5 * dt;
         partPos[i * 3] += partVel[i * 3] * dt;
         partPos[i * 3 + 1] = Math.max(0.02, partPos[i * 3 + 1] + partVel[i * 3 + 1] * dt);
         partPos[i * 3 + 2] += partVel[i * 3 + 2] * dt;
         if (partLife[i] <= 0) partPos[i * 3 + 1] = -10;
       }
       if (live) partGeo.attributes.position.needsUpdate = true;
-      for (let i = popups.length - 1; i >= 0; i--) {
-        const p = popups[i];
-        const k = (now - p.t0) / 1800;
-        p.sprite.position.y = p.y0 + k * 1.2;
-        p.sprite.material.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
-        const sc = k < 0.15 ? 0.5 + (k / 0.15) * 0.7 : 1.2 - Math.min(0.2, (k - 0.15) * 0.5);
-        p.sprite.scale.set(1.6 * sc, 0.6 * sc, 1);
-        if (k >= 1) {
-          scene.remove(p.sprite);
-          p.sprite.material.map.dispose();
-          p.sprite.material.dispose();
-          popups.splice(i, 1);
-        }
-      }
       if (needFlush) {
         flush();
         needFlush = false;

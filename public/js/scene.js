@@ -873,11 +873,184 @@ function wallArt(scene) {
   // Glassworks.
   P(glass, -12, minZ + E, 0);
   P(sharp, 12, minZ + E, 0);
+  // The only place the controls are explained: a pictogram notice facing spawn.
+  add(wallDecal(1.5, 1.05, staffNotice, 256), 0, 1.2, 10.17, 0);
+}
+
+// Pictograms only: keys and mice next to what they do.
+function staffNotice(g, W, H) {
+  const u = W / 150; // drawing units: the notice is 150 x 105
+  g.save();
+  g.scale(u, u);
+  g.fillStyle = '#f4efe2';
+  g.fillRect(0, 0, 150, 105);
+  g.strokeStyle = '#16211d';
+  g.lineWidth = 1.6;
+  g.strokeRect(1, 1, 148, 103);
+  g.fillStyle = '#2ec4b6';
+  g.fillRect(1, 1, 148, 15);
+  g.fillStyle = '#16211d';
+  g.font = `900 10px ${FONT}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('STAFF NOTICE', 75, 9);
+  const key = (x, y, label, w = 10) => {
+    g.fillStyle = '#16211d';
+    g.beginPath();
+    g.roundRect(x, y + 1, w, 10, 2);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.roundRect(x, y, w, 9.5, 2);
+    g.fill();
+    g.strokeStyle = '#16211d';
+    g.lineWidth = 0.8;
+    g.stroke();
+    g.fillStyle = '#16211d';
+    g.font = `900 ${label.length > 1 ? 4.5 : 6}px ${FONT}`;
+    g.fillText(label, x + w / 2, y + 5);
+  };
+  const mouse = (x, y, which) => {
+    g.fillStyle = '#ffffff';
+    g.strokeStyle = '#16211d';
+    g.lineWidth = 0.9;
+    g.beginPath();
+    g.roundRect(x, y, 10, 15, 5);
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#ff5d73';
+    if (which === 'L' || which === 'LR') g.fillRect(x + 1, y + 1.5, 3.8, 5);
+    if (which === 'R' || which === 'LR') g.fillRect(x + 5.2, y + 1.5, 3.8, 5);
+    if (which === 'W') g.fillRect(x + 4, y + 2, 2, 5);
+    g.beginPath();
+    g.moveTo(x + 5, y);
+    g.lineTo(x + 5, y + 7);
+    g.moveTo(x, y + 7);
+    g.lineTo(x + 10, y + 7);
+    g.stroke();
+  };
+  const arrow = (x, y) => {
+    g.strokeStyle = '#16211d';
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + 8, y);
+    g.lineTo(x + 5, y - 3);
+    g.moveTo(x + 8, y);
+    g.lineTo(x + 5, y + 3);
+    g.stroke();
+  };
+  // A stick janitor in a few poses.
+  const figure = (x, y, pose) => {
+    g.strokeStyle = '#16211d';
+    g.fillStyle = '#16211d';
+    g.lineWidth = 1.6;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.arc(x, y - 9, 2.4, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.moveTo(x, y - 6);
+    g.lineTo(x, y + 1);
+    if (pose === 'walk') {
+      g.moveTo(x, y + 1);
+      g.lineTo(x - 3, y + 7);
+      g.moveTo(x, y + 1);
+      g.lineTo(x + 3.5, y + 6);
+      g.moveTo(x, y - 4);
+      g.lineTo(x + 3, y);
+      g.moveTo(x, y - 4);
+      g.lineTo(x - 3, y - 1);
+    } else if (pose === 'jump') {
+      g.moveTo(x, y + 1);
+      g.lineTo(x - 3, y + 4);
+      g.moveTo(x, y + 1);
+      g.lineTo(x + 3, y + 4);
+      g.moveTo(x, y - 4);
+      g.lineTo(x - 4, y - 8);
+      g.moveTo(x, y - 4);
+      g.lineTo(x + 4, y - 8);
+    } else if (pose === 'wave') {
+      g.moveTo(x, y + 1);
+      g.lineTo(x - 2, y + 7);
+      g.moveTo(x, y + 1);
+      g.lineTo(x + 2, y + 7);
+      g.moveTo(x, y - 4);
+      g.lineTo(x - 3, y);
+      g.moveTo(x, y - 4);
+      g.lineTo(x + 4, y - 9);
+    } else {
+      // work: reaching out to a bench
+      g.moveTo(x, y + 1);
+      g.lineTo(x - 2, y + 7);
+      g.moveTo(x, y + 1);
+      g.lineTo(x + 2, y + 7);
+      g.moveTo(x, y - 4);
+      g.lineTo(x + 6, y - 3);
+      g.stroke();
+      g.fillStyle = '#9a6a3f';
+      g.fillRect(x + 6, y - 2, 9, 2.5);
+      g.fillStyle = '#4fa8ff';
+      g.fillRect(x + 9, y - 7, 2.2, 5);
+      g.fillStyle = '#ff5d73';
+      g.fillRect(x + 12, y - 7, 2.2, 5);
+      return;
+    }
+    g.stroke();
+  };
+  const turn = (x, y) => {
+    g.strokeStyle = '#16211d';
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.arc(x, y, 6, Math.PI * 0.15, Math.PI * 1.6);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x + 5.5, y + 2.5);
+    g.lineTo(x + 6.2, y - 2.5);
+    g.lineTo(x + 1.5, y);
+    g.fill();
+  };
+  // Left column: moving about.
+  key(24, 24, 'W');
+  key(13, 35, 'A');
+  key(24, 35, 'S');
+  key(35, 35, 'D');
+  arrow(50, 37);
+  figure(66, 38, 'walk');
+  key(13, 54, 'SPACE', 32);
+  arrow(50, 59);
+  figure(66, 60, 'jump');
+  key(13, 75, '1', 9);
+  key(24, 75, '2', 9);
+  key(35, 75, '3', 9);
+  arrow(50, 80);
+  figure(66, 82, 'wave');
+  // Right column: camera and work.
+  mouse(86, 22, 'L');
+  arrow(101, 30);
+  turn(120, 30);
+  g.fillStyle = '#16211d';
+  g.beginPath();
+  g.arc(120, 30, 1.6, 0, Math.PI * 2);
+  g.fill();
+  mouse(86, 43, 'R');
+  arrow(101, 51);
+  figure(121, 54, 'walk');
+  turn(121, 50);
+  mouse(86, 64, 'W');
+  arrow(101, 72);
+  g.font = `900 9px ${FONT}`;
+  g.fillStyle = '#16211d';
+  g.fillText('+ −', 121, 72);
+  key(86, 86, 'F');
+  arrow(101, 91);
+  figure(118, 94, 'work');
+  g.restore();
 }
 
 // Big hanging scoreboard in the break room.
 function scoreboard(scene) {
-  const b = canvasPlane(7, 2.2);
+  const b = canvasPlane(7, 2.6);
   const sp = LAYOUT.spawn;
   b.mesh.position.set(sp.x, 3.2, sp.z - 6.5);
   scene.add(b.mesh);
@@ -903,7 +1076,7 @@ function scoreboard(scene) {
       g.fillStyle = '#5be37a';
       g.fillText(`${Math.round(p.total * 100)}%`, W - 40, 70);
       g.textAlign = 'left';
-      let y = 150;
+      let y = 142;
       for (const z of LAYOUT.zones) {
         if (!z.puzzle) continue;
         const zp = p.zones[z.id] ?? { solved: 0, count: z.count, frac: 0 };
@@ -918,7 +1091,20 @@ function scoreboard(scene) {
         g.textAlign = 'right';
         g.fillText(`${zp.solved}/${zp.count}`, W - 40, y);
         g.textAlign = 'left';
-        y += 52;
+        y += 50;
+      }
+      // Crew on shift: one little janitor cap per person.
+      const crew = Math.max(0, p.crew ?? 0);
+      g.fillStyle = '#8fb3a5';
+      g.font = '700 34px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
+      g.fillText('ON SHIFT', 40, y + 4);
+      for (let i = 0; i < Math.min(crew, 16); i++) {
+        const x = 230 + i * 40;
+        g.fillStyle = '#5be37a';
+        g.beginPath();
+        g.arc(x, y + 10, 14, Math.PI, 0);
+        g.fill();
+        g.fillRect(x - 4, y + 8, 26, 6);
       }
       b.tex.needsUpdate = true;
     },

@@ -265,7 +265,6 @@ export function createAvatar(name, color, { showTag = true } = {}) {
 
   const tag = textSprite(name, 0.3, 'rgba(22,33,29,0.88)');
   tag.position.y = 2.2;
-  let workIcon = null;
   if (showTag) root.add(tag);
 
   let bubble = null;
@@ -379,21 +378,6 @@ export function createAvatar(name, color, { showTag = true } = {}) {
       }
 
       setTarget(p, 1 - Math.exp(-dt * 14));
-
-      // A bobbing wrench over the head while working at a station, so others
-      // can spot who's busy from across the room.
-      if (working && showTag) {
-        if (!workIcon) {
-          workIcon = textSprite('🔧', 0.5, 'rgba(244,239,226,0.95)');
-          root.add(workIcon);
-        }
-        workIcon.position.y = 2.6 + Math.abs(Math.sin(t * 3)) * 0.12;
-        workIcon.material.rotation = Math.sin(t * 6) * 0.25;
-      } else if (workIcon) {
-        root.remove(workIcon);
-        workIcon.material.map.dispose();
-        workIcon = null;
-      }
 
       // Blink every few seconds.
       if (now > blinkAt) {
