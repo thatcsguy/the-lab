@@ -95,6 +95,21 @@ test('patch panel: swap-only, not solvable in one or two swaps, bad input reject
   assert.deepEqual(s.at, [before[1], before[0], ...before.slice(2)]);
 });
 
+test('patch panel: every plug has at least one cable', () => {
+  for (const tier of ['easy', 'medium', 'hard']) {
+    for (let seed = 1; seed <= 60; seed++) {
+      const s = patchpanel.generate(seed * 7919, tier);
+      const deg = new Array(s.holes.length).fill(0);
+      for (const [a, b] of s.edges) {
+        deg[a]++;
+        deg[b]++;
+      }
+      assert.ok(deg.every((d) => d >= 1), `${tier} seed ${seed}: bare plug`);
+      assert.equal(crossings(s.holes, s.edges, s.holes.map((_, i) => i)).n, 0);
+    }
+  }
+});
+
 test('shard table: only upright drops near the outline snap', () => {
   const s = shards.generate(3, 'hard');
   const i = s.pos.findIndex((p) => p.rot !== 0);

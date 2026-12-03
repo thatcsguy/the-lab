@@ -7,6 +7,7 @@ import { STATIONS, LAYOUT } from '/shared/lab-layout.js';
 import { rng } from '/shared/rng.js';
 import { PROP_BUILDERS, BEACON } from './props.js';
 import { toonVC, outlineMaterial } from './geom.js';
+import { disposeTree } from './puzzles/kit3d.js';
 
 const MESS_HIDE_AT = [3, 6, 10]; // mess layer k disappears once step >= this
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -305,6 +306,18 @@ export function buildStations(scene) {
 
   // ---- State -----------------------------------------------------------------
   let active = -1; // the one station replaced by a live Group
+  // Solved live boards left standing in place of the clean layer, so the
+  // player sees the board they actually solved. Oldest first, capped.
+  const kept = new Map(); // idx -> Group
+  const KEEP_MAX = 3;
+  function unkeep(idx) {
+    const g = kept.get(idx);
+    if (!g) return false;
+    kept.delete(idx);
+    g.parent?.remove(g);
+    disposeTree(g);
+    return true;
+  }
   const steps = new Array(N).fill(0);
   const occ = new Array(N).fill(0);
   const occColor = new Array(N).fill(null);
@@ -321,12 +334,13 @@ export function buildStations(scene) {
     const sl = slot.get(idx);
     if (!sl) return;
     const T = byType.get(sl.type);
+    if (step < 10 && kept.has(idx)) unkeep(idx);
     steps[idx] = step;
     occ[idx] = occupant;
     occColor[idx] = occColorIn;
     const solved = step >= 10;
     const m = solved ? straight[idx] : crooked[idx];
-    const live = idx === active ? LIVE_HIDES[sl.type] : null;
+    const live = idx === active || kept.has(idx) ? LIVE_HIDES[sl.type] : null;
     T.base.setMatrixAt(sl.i, live?.base ? ZERO : m);
     T.glow?.setMatrixAt(sl.i, live?.glow ? ZERO : m);
     T.mess.forEach((ms, k) => ms.setMatrixAt(sl.i, step >= MESS_HIDE_AT[k] || live?.mess[k] ? ZERO : m));
@@ -396,7 +410,24 @@ export function buildStations(scene) {
     setActive(idx) {
       const prev = active;
       active = idx;
+      if (idx >= 0) unkeep(idx);
       for (const i of [prev, idx]) if (i >= 0) setStation(i, steps[i], occ[i], occColor[i]);
+      flush();
+    },
+    // Leave a solved live Group standing at the station's straight pose.
+    keep(idx, group) {
+      unkeep(idx);
+      straight[idx].decompose(group.position, group.quaternion, group.scale);
+      group.updateMatrixWorld(true);
+      if (!group.parent) scene.add(group);
+      kept.set(idx, group);
+      const touched = [idx];
+      while (kept.size > KEEP_MAX) {
+        const oldest = kept.keys().next().value;
+        unkeep(oldest);
+        touched.push(oldest);
+      }
+      for (const i of touched) setStation(i, steps[i], occ[i], occColor[i]);
       flush();
     },
     matrixOf(idx) {

@@ -133,10 +133,23 @@ function patchpanel() {
     .box(0.36, 0.42, 0.02, '#ffd23f', { x: -0.3, y: 0, z: 0.45, rx: -0.25 })
     .box(0.24, 0.05, 0.022, '#1d2733', { x: -0.3, y: 0.22, z: 0.448, rx: -0.25 });
 
-  // Clean: neat parallel patch cables.
+  // Clean: the same kind of board the player solves. Straight green cables
+  // between sockets, none crossing, with a plug in every socket they touch.
   const clean = new Kit();
-  for (let j = 0; j < 5; j++) {
-    clean.torus(0.25, 0.017, j % 2 ? C[3] : C[7], { y: 0.7 + j * 0.2, z: 0.3, sy: 0.35 }, Math.PI, 14);
+  const sx = (i) => -0.3 + i * 0.2;
+  const sy = (j) => 0.68 + j * 0.2;
+  const touched = new Set();
+  for (const j of [0, 2, 4]) {
+    clean.tube([[sx(0), sy(j), 0.335], [sx(3), sy(j), 0.335]], 0.009, '#5fd35f', {}, 2);
+    for (let i = 0; i < 4; i++) touched.add(`${i},${j}`);
+  }
+  for (const i of [0, 3]) {
+    clean.tube([[sx(i), sy(0), 0.335], [sx(i), sy(4), 0.335]], 0.009, '#5fd35f', {}, 2);
+    for (let j = 0; j < 5; j++) touched.add(`${i},${j}`);
+  }
+  for (const key of touched) {
+    const [i, j] = key.split(',').map(Number);
+    clean.cyl(0.021, 0.021, 0.035, '#f4efe2', { x: sx(i), y: sy(j), z: 0.3175, rx: Math.PI / 2, center: true }, 10);
   }
   clean.box(0.12, 0.08, 0.013, '#5fd35f', { x: 0.3, y: 1.66, z: 0.288 });
 

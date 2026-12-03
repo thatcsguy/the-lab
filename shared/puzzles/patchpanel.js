@@ -145,6 +145,23 @@ export function generate(seed, tier) {
     deg[j]++;
     if (edges.length >= target) break;
   }
+  // A plug with no cable can never be wrong, so it is dead weight. Give every
+  // bare plug its shortest non-crossing cable, ignoring the degree cap.
+  for (let i = 0; i < N; i++) {
+    if (deg[i] > 0) continue;
+    for (const [a0, b0] of cand) {
+      if (a0 !== i && b0 !== i) continue;
+      const j = a0 === i ? b0 : a0;
+      const crosses = edges.some(
+        ([a, b]) => a !== i && a !== j && b !== i && b !== j && segmentsCross(holes[i], holes[j], holes[a], holes[b]),
+      );
+      if (crosses) continue;
+      edges.push([i, j]);
+      deg[i]++;
+      deg[j]++;
+      break;
+    }
+  }
 
   // Scramble: plug k sits in hole at[k]. Keep drawing until it's properly
   // tangled, far from the known solution, and not solvable in 1-2 swaps.
@@ -217,6 +234,7 @@ export function view(state) {
     moves: state.moves,
     restarts: state.restarts,
     solved: state.solved,
+    start: state.start,
   };
 }
 
