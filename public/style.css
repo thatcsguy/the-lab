@@ -1,0 +1,82 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0f0d;
+  color: #d8f5e0;
+  font: 14px/1.4 system-ui, sans-serif;
+  user-select: none;
+}
+
+#game {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: default;
+}
+
+#hud {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+#status {
+  font-weight: 600;
+}
+
+#roster {
+  margin-top: 4px;
+  opacity: 0.85;
+}
+
+#roster span {
+  display: block;
+}
+
+#prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 18%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  background: rgba(0, 0, 0, 0.65);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+#help {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  max-width: 280px;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 6px;
+}
+
+#help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+#help ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.2em;
+  padding: 0 4px;
+  border: 1px solid #6f8f7a;
+  border-radius: 3px;
+  background: #18221c;
+  font: 12px/1.5 ui-monospace, monospace;
+  text-align: center;
+}
