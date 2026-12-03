@@ -48,5 +48,11 @@ export function setupDev({ net, me, lab, params }) {
     },
     me,
   };
+  // Helpers for automated screenshots.
+  window.__stations = STATIONS;
+  window.__pick = (type, tier, k = 0) => {
+    const free = STATIONS.filter((s) => s.type === type && s.tier === tier && window.lab.stations.steps[s.idx] < 10 && !window.lab.stations.occ[s.idx]);
+    return free[k]?.id;
+  };
   return dev;
 }

@@ -106,6 +106,10 @@ function skipped(gen, c, row) {
   return (gen.skip ?? []).some(([a, b]) => a === c && b === row);
 }
 
+function isLandmark(gen, c, row) {
+  return gen.landmark && gen.landmark[0] === c && gen.landmark[1] === row;
+}
+
 const jit = (r, j) => (r() - 0.5) * 2 * j;
 
 const GENERATORS = {
@@ -120,8 +124,10 @@ const GENERATORS = {
         const cx = gen.origin[0] + c * gen.pitchX + jit(r, gen.jitter);
         const cz = gen.origin[1] + row * gen.pitchZ + jit(r, gen.jitter);
         if (skipped(gen, c, row)) {
-          decor.push({ kind: 'vat', x: cx, z: cz, ry: r() * Math.PI * 2, zone: zone.id });
-          furniture.push({ id: `${zone.id}-vat-${c}-${row}`, type: 'vat', x: cx, z: cz, w: 1.6, d: 1.6, h: 1.3, render: false });
+          const big = isLandmark(gen, c, row);
+          decor.push({ kind: big ? 'megaVat' : 'vat', x: cx, z: cz, ry: r() * Math.PI * 2, zone: zone.id });
+          const s = big ? 3.2 : 1.6;
+          furniture.push({ id: `${zone.id}-vat-${c}-${row}`, type: 'vat', x: cx, z: cz, w: s, d: s, h: big ? 3 : 1.3, render: false });
           continue;
         }
         furniture.push({ id: `${zone.id}-island-${c}-${row}`, type: 'island', x: cx, z: cz, w, d, h, zone: zone.id });
@@ -151,8 +157,10 @@ const GENERATORS = {
         const cx = gen.origin[0] + c * gen.pitchX + jit(r, gen.jitter);
         const cz = gen.origin[1] + row * gen.pitchZ + jit(r, gen.jitter);
         if (skipped(gen, c, row)) {
-          decor.push({ kind: 'cableReel', x: cx, z: cz, ry: r() * Math.PI * 2, zone: zone.id });
-          furniture.push({ id: `${zone.id}-reel-${c}-${row}`, type: 'reel', x: cx, z: cz, w: 1.6, d: 1.6, h: 1.2, render: false });
+          const big = isLandmark(gen, c, row);
+          decor.push({ kind: big ? 'serverTower' : 'cableReel', x: cx, z: cz, ry: r() * Math.PI * 2, zone: zone.id });
+          const s = big ? 2.2 : 1.6;
+          furniture.push({ id: `${zone.id}-reel-${c}-${row}`, type: 'reel', x: cx, z: cz, w: s, d: s, h: big ? 4 : 1.2, render: false });
           continue;
         }
         furniture.push({ id: `${zone.id}-bank-${c}-${row}`, type: 'bank', x: cx, z: cz, w: 2 * d, d: len, h, render: false });

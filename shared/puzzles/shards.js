@@ -6,9 +6,11 @@
 // decides whether a drop snaps into place.
 import { rng } from '../rng.js';
 
-export const BOARD = { w: 820, h: 480 };
-export const TARGET = { x: 40, y: 110 }; // top-left of the 200 x 260 outline
-export const SNAP = 18;
+// Glassware is drawn in a 200 x 260 box and scaled up by SCALE.
+export const SCALE = 1.5;
+export const BOARD = { w: 1000, h: 560 };
+export const TARGET = { x: 50, y: 110 }; // top-left of the scaled outline box
+export const SNAP = 24;
 
 export const TIERS = {
   easy: { cols: 3, rows: 3, rotate: false, label: 'Easy' },
@@ -26,7 +28,7 @@ function arc(cx, cy, r, a0, a1, steps) {
   return pts;
 }
 
-export const SHAPES = {
+const RAW_SHAPES = {
   erlenmeyer: [
     [84, 10], [116, 10], [116, 20], [112, 20], [112, 95], [186, 228],
     ...arc(176, 238, 12, -0.6, Math.PI / 2, 5),
@@ -51,6 +53,10 @@ export const SHAPES = {
   ],
 };
 
+export const SHAPES = Object.fromEntries(
+  Object.entries(RAW_SHAPES).map(([k, pts]) => [k, pts.map(([x, y]) => [Math.round(x * SCALE * 10) / 10, Math.round(y * SCALE * 10) / 10])]),
+);
+
 export function pointInPoly(x, y, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -67,8 +73,8 @@ export function generate(seed, tier) {
   const shapeName = r.pick(Object.keys(SHAPES));
   const shape = SHAPES[shapeName];
   const { cols, rows } = cfg;
-  const cw = 200 / cols;
-  const ch = 260 / rows;
+  const cw = (200 * SCALE) / cols;
+  const ch = (260 * SCALE) / rows;
 
   // Jittered lattice; edge vertices stay on the box so pieces tile it.
   const V = [];
@@ -130,9 +136,9 @@ export function generate(seed, tier) {
 
 function scatter(r, p, rotate) {
   const { w: W, h: H } = BOARD;
-  // Offset so the piece's centroid lands in [320, W-60] x [60, H-60].
-  const x = round(r.float(320, W - 70) - p.cx);
-  const y = round(r.float(70, H - 70) - p.cy);
+  // Offset so the piece's centroid lands on the right-hand side of the table.
+  const x = round(r.float(470, W - 80) - p.cx);
+  const y = round(r.float(80, H - 80) - p.cy);
   return { x, y, rot: rotate ? r.int(4) * 90 : 0, lock: false };
 }
 

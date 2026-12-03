@@ -2,6 +2,7 @@
 // and upright. On the rotated tier, click a shard (without dragging) to turn it.
 // Dragging is local; only drops go to the server, which decides the snap.
 import { S, svgPoint, nextId } from './svg.js';
+import { SCALE as K } from '/shared/puzzles/shards.js';
 
 export default {
   mount(el, api) {
@@ -21,19 +22,19 @@ export default {
       svg.replaceChildren(
         defs,
         S('rect', { x: 3, y: 3, width: W - 6, height: H - 6, rx: 16, fill: '#1b2a25', stroke: '#16211d', 'stroke-width': 6 }),
-        // Light-table glow under the outline.
-        S('rect', { x: T.x - 20, y: T.y - 40, width: 240, height: 320, rx: 18, fill: '#d9f4ff', opacity: 0.08 }),
-        S('path', { d: shapeD, transform: `translate(${T.x} ${T.y})`, fill: '#ffffff0a', stroke: '#9fd0e6', 'stroke-width': 3, 'stroke-dasharray': '10 8', class: 'outline' }),
-        S('text', { x: T.x + 100, y: T.y - 18, 'text-anchor': 'middle', class: 'pz-svg-label', text: 'reassemble here' }),
-        S('line', { x1: 280, y1: 20, x2: 280, y2: H - 20, stroke: '#ffffff10', 'stroke-width': 3, 'stroke-dasharray': '4 10' }),
+        // Light-table glow under the outline, and a faint ghost of the vessel.
+        S('rect', { x: T.x - 26, y: T.y - 70, width: 200 * K + 52, height: 260 * K + 96, rx: 22, fill: '#d9f4ff', opacity: 0.1 }),
+        S('path', { d: shapeD, transform: `translate(${T.x} ${T.y})`, fill: '#bfe9f512', stroke: '#9fd0e6', 'stroke-width': 3, 'stroke-dasharray': '12 9', class: 'outline' }),
+        S('text', { x: T.x + 100 * K, y: T.y - 30, 'text-anchor': 'middle', class: 'pz-svg-label', text: 'reassemble here' }),
+        S('line', { x1: 410, y1: 24, x2: 410, y2: H - 24, stroke: '#ffffff12', 'stroke-width': 3, 'stroke-dasharray': '4 10' }),
       );
       layer = S('g');
       svg.append(layer);
       // Graduation marks are part of the glass, clipped to the shape.
       const grads = [];
       for (let y = 120; y <= 230; y += 22) {
-        grads.push(S('line', { x1: 30, x2: 70, y1: y, y2: y, stroke: '#e6f0ea', 'stroke-width': 2, opacity: 0.75 }));
-        grads.push(S('text', { x: 76, y: y + 5, 'font-size': 12, 'font-weight': 700, fill: '#e6f0ea', opacity: 0.75, text: String((250 - y) * 2) }));
+        grads.push(S('line', { x1: 30 * K, x2: 70 * K, y1: y * K, y2: y * K, stroke: '#ffffff', 'stroke-width': 3, opacity: 0.8 }));
+        grads.push(S('text', { x: 76 * K, y: y * K + 6, 'font-size': 17, 'font-weight': 800, fill: '#ffffff', opacity: 0.8, text: String((250 - y) * 2) }));
       }
       pieces = view.pieces.map((p, i) => {
         const pd = 'M' + p.poly.map((q) => q.join(' ')).join(' L') + ' Z';
@@ -45,11 +46,11 @@ export default {
           S(
             'g',
             { 'clip-path': `url(#${uid})` },
-            S('path', { d: pd, fill: '#9fdcff66' }),
-            S('path', { d: 'M150 30 L170 30 L120 250 L100 250 Z', fill: '#ffffff22' }),
+            S('path', { d: pd, fill: '#bfe9f5', 'fill-opacity': 0.55 }),
+            S('path', { d: `M${150 * K} ${30 * K} L${170 * K} ${30 * K} L${120 * K} ${250 * K} L${100 * K} ${250 * K} Z`, fill: '#ffffff40' }),
             grads.map((g) => g.cloneNode(true)),
-            S('path', { d: shapeD, fill: 'none', stroke: '#e8f9ff', 'stroke-width': 7 }),
-            S('path', { d: pd, fill: 'none', stroke: '#e8f9ff', 'stroke-width': 2.5, opacity: 0.9 }),
+            S('path', { d: shapeD, fill: 'none', stroke: '#f4fdff', 'stroke-width': 9 }),
+            S('path', { d: pd, fill: 'none', stroke: '#ffffff', 'stroke-width': 3, opacity: 0.95 }),
           ),
         );
         const g = S('g', { class: 'shard' }, inner);
