@@ -8,7 +8,7 @@
 // reshuffle the others.
 import { rng, hashString } from '../rng.js';
 import { Grid, flood } from './grid.js';
-import { TEMPLATES, pinwheel, standFor } from './templates.js';
+import { TEMPLATES, pinwheel, standFor, FUSE } from './templates.js';
 import { CAB_DIMS, CAB_STAND } from '../filing/cabinet.js';
 import { CASE_DIMS, CASE_STAND } from '../library/shelf.js';
 import { FIELDS, BOOKS, SERIES } from '../library/catalogue.js';
@@ -58,6 +58,29 @@ function xf(X, Z, R, x, z) {
 
 function inRect(rect, x, z, pad = 0) {
   return x >= rect.minX - pad && x <= rect.maxX + pad && z >= rect.minZ - pad && z <= rect.maxZ + pad;
+}
+
+// Does the segment a-b cross the axis-aligned footprint of f (x/z centre, w/d)?
+function segHitsBox(ax, az, bx, bz, f, pad = 0) {
+  let t0 = 0;
+  let t1 = 1;
+  const d = [bx - ax, bz - az];
+  const lo = [f.x - f.w / 2 - pad, f.z - f.d / 2 - pad];
+  const hi = [f.x + f.w / 2 + pad, f.z + f.d / 2 + pad];
+  const o = [ax, az];
+  for (let k = 0; k < 2; k++) {
+    if (Math.abs(d[k]) < 1e-9) {
+      if (o[k] < lo[k] || o[k] > hi[k]) return false;
+      continue;
+    }
+    let ta = (lo[k] - o[k]) / d[k];
+    let tb = (hi[k] - o[k]) / d[k];
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return false;
+  }
+  return true;
 }
 
 export function generateMess(L) {
@@ -115,6 +138,8 @@ export function generateMess(L) {
   addFurn({ id: 'megavat', type: 'vat', x: LM.megaVat.x, z: LM.megaVat.z, w: 3.4, d: 3.4, h: 3, render: false });
   decor.push({ kind: 'serverTower', x: LM.serverTower.x, z: LM.serverTower.z, ry: 0 });
   addFurn({ id: 'tower', type: 'tower', x: LM.serverTower.x, z: LM.serverTower.z, w: 2.2, d: 2.2, h: 4, render: false });
+  // The bank of work lights hangs under the ceiling: decor only.
+  if (LM.workLights) decor.push({ kind: 'workLights', ...LM.workLights, ry: 0 });
   // The kiln hangs from the ceiling: rendered, but no floor footprint.
   furniture.push({ id: 'kiln', type: 'kiln', x: LM.kiln.x, z: LM.kiln.z, w: 0.01, d: 0.01, h: 0, collide: false });
 
@@ -271,9 +296,173 @@ export function generateMess(L) {
     }
   }
 
+  // ---- 3b. Fuse boxes on the walls ---------------------------------------------
+  // Before the clusters, so they get the walls all around the lab. A box hangs
+  // on an outer wall, a baffle, or the outside of the break-room and
+  // reading-room walls, with clear floor in front for the person working it.
+  {
+    const job = L.jobs.find((j) => j.puzzle && j.mount === 'wall');
+    if (job) placeFuseBoxes(job);
+  }
+  function placeFuseBoxes(job) {
+    const r = S(L.fuseBoxes.stream ?? 'fuse');
+    const F = L.fuseBoxes;
+    const LR = L.library.rect;
+    // Every wall face: a start point, the unit tangent along it, the outward normal.
+    const faces = [
+      { ax: room.minX, az: room.minZ, tx: 1, tz: 0, nx: 0, nz: 1, len: room.maxX - room.minX, outer: true },
+      { ax: room.minX, az: room.maxZ, tx: 1, tz: 0, nx: 0, nz: -1, len: room.maxX - room.minX, outer: true },
+      { ax: room.minX, az: room.minZ, tx: 0, tz: 1, nx: 1, nz: 0, len: room.maxZ - room.minZ, outer: true },
+      { ax: room.maxX, az: room.minZ, tx: 0, tz: 1, nx: -1, nz: 0, len: room.maxZ - room.minZ, outer: true },
+    ];
+    for (const f of furniture) {
+      if (f.type !== 'wall') continue;
+      if (f.w >= f.d) for (const s of [-1, 1]) faces.push({ ax: f.x - f.w / 2, az: f.z + (s * f.d) / 2, tx: 1, tz: 0, nx: 0, nz: s, len: f.w, wall: f });
+      else for (const s of [-1, 1]) faces.push({ ax: f.x + (s * f.w) / 2, az: f.z - f.d / 2, tx: 0, tz: 1, nx: s, nz: 0, len: f.d, wall: f });
+    }
+    // Keep clear of the posters on the outer walls (scene.js wallArt uses the same spots).
+    const posters = [];
+    for (let x = room.minX + 5; x < room.maxX - 3; x += 9.5) posters.push([x, room.minZ], [x + 4, room.maxZ]);
+    for (let z = room.minZ + 6; z < room.maxZ - 3; z += 10) posters.push([room.minX, z], [room.maxX, z + 3]);
+    // Walkable floor before the junk goes down (stage 6 clears junk later).
+    const reachMap = () => {
+      const blocked = grid.layer();
+      for (const f of furniture) if (f.collide !== false && f.w > 0.05) grid.mark(blocked, f, PLAYER_PAD);
+      return flood(grid, blocked, spawn.x, spawn.z);
+    };
+    let pre = reachMap();
+
+    const make = (face, u, big) => {
+      const D = big ? FUSE.big : FUSE.normal;
+      const off = FUSE.standoff + D.d / 2;
+      const x = face.ax + face.tx * u + face.nx * off;
+      const z = face.az + face.tz * u + face.nz * off;
+      const ry = Math.atan2(face.nx, face.nz);
+      return { x, z, ry, y: D.y0 + D.h / 2, depth: D.d, w: D.w, stand: standFor(x, z, ry, D.d), face };
+    };
+    const padOf = (c) => {
+      const [px, pz] = xf(c.x, c.z, c.ry, 0, c.depth / 2 + 0.15 + 0.65);
+      return { x: px, z: pz, w: 1.6, d: 1.3, ry: c.ry };
+    };
+    // Any furniture near the rectangle, other than the wall the box hangs on?
+    const crowded = (rect, pad, wall) =>
+      grid.each(rect, pad, (k) => {
+        if (!core[k]) return false;
+        if (!wall) return true;
+        const x = grid.cx(k % grid.nx);
+        const z = grid.cz(Math.floor(k / grid.nx));
+        return !inRect({ minX: wall.x - wall.w / 2, maxX: wall.x + wall.w / 2, minZ: wall.z - wall.d / 2, maxZ: wall.z + wall.d / 2 }, x, z, 0.2);
+      });
+    const valid = (c) => {
+      const pad = padOf(c);
+      if (!grid.inside(pad, 0.1)) return false;
+      if (inRect(hub, c.x, c.z, 0.2) || inRect(hub, c.stand.x, c.stand.z, 0.5)) return false;
+      if (inRect(LR, c.x, c.z, 0.05) || inRect(LR, c.stand.x, c.stand.z, 0.5)) return false;
+      if (Math.hypot(c.stand.x - spawn.x, c.stand.z - spawn.z) < SPAWN_CLEAR) return false;
+      if (c.face.outer && posters.some(([x, z]) => Math.hypot(x - c.x, z - c.z) < 0.75 + c.w / 2)) return false;
+      if (!pre[grid.idx(c.stand.x, c.stand.z)]) return false;
+      // The box (with its lamp and open door) keeps an aisle around it.
+      if (crowded({ x: c.x, z: c.z, w: c.w + 0.3, d: c.depth, ry: c.ry }, 0.9, c.face.wall)) return false;
+      return !grid.any(core, pad, 0.3) && !grid.any(resv, pad, 0.05);
+    };
+    const cands = { normal: [], big: [] };
+    for (const face of faces) {
+      for (const big of [false, true]) {
+        const D = big ? FUSE.big : FUSE.normal;
+        const m = (face.outer ? 1.2 : 0.12) + D.w / 2;
+        for (let u = m; u <= face.len - m; u += 0.5) cands[big ? 'big' : 'normal'].push(make(face, Math.min(face.len - m, u + r.float(0, 0.25)), big));
+      }
+    }
+    const placed = [];
+    const commit = (c, tier, powers) => {
+      addFurn({ id: `fuse-${placed.length}`, type: 'fuseBox', x: c.x, z: c.z, w: c.w, d: c.depth, h: 2.1, ry: c.ry, render: false });
+      grid.mark(resv, padOf(c));
+      const ci = clusters.length;
+      clusters.push({ job: job.id, x: c.x, z: c.z, ry: c.ry, size: 1, wall: true });
+      const st = { x: c.x, z: c.z, ry: c.ry, y: c.y, depth: c.depth, stand: c.stand, job: job.id, type: job.puzzle, cluster: ci, k: 0, mount: 'wall' };
+      if (tier) st.tier = tier;
+      if (powers) st.powers = powers;
+      stations.push(st);
+      placed.push(st);
+    };
+
+    // The heavy boxes first: on a wall facing the thing they power, in sight of
+    // it. A feature with no wall near enough gets a short service wall of its own.
+    const pickBig = (spec, list, maxD) => {
+      const P = L.landmarks[spec.powers];
+      let best = null;
+      let bs = Infinity;
+      for (const c of list) {
+        const dx = P.x - c.x;
+        const dz = P.z - c.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 3 || d > maxD) continue;
+        if (dx * Math.sin(c.ry) + dz * Math.cos(c.ry) < d * 0.35) continue;
+        if (placed.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 8)) continue;
+        if (furniture.some((f) => f.type === 'wall' && f !== c.face.wall && segHitsBox(c.stand.x, c.stand.z, P.x, P.z, f, 0.05))) continue;
+        const s = Math.abs(d - spec.near) + r() * 0.6;
+        if (s >= bs || !valid(c)) continue;
+        bs = s;
+        best = c;
+      }
+      return best;
+    };
+    let walls = 0;
+    for (const spec of F.chaotic) {
+      let best = pickBig(spec, cands.big, spec.near + 4.5);
+      for (let tries = 0; !best && tries < 60; tries++) {
+        const P = L.landmarks[spec.powers];
+        const a = r() * Math.PI * 2;
+        const d = spec.near + r.float(-0.5, 1.5);
+        const x = P.x + Math.cos(a) * d;
+        const z = P.z + Math.sin(a) * d;
+        const alongX = Math.abs(Math.sin(a)) > Math.abs(Math.cos(a));
+        const len = 3.2;
+        const rect = alongX ? { x, z, w: len, d: L.wallThickness } : { x, z, w: L.wallThickness, d: len };
+        if (!grid.inside(rect, 3) || grid.any(core, rect, 2.2) || grid.any(resv, rect, 1.5)) continue;
+        if (inRect(hub, x, z, 4) || inRect(LR, x, z, 3) || Math.hypot(x - spawn.x, z - spawn.z) < 8) continue;
+        const wall = addFurn({ id: `fusewall-${walls++}`, type: 'wall', ...rect, h: L.wallHeight });
+        const face = alongX
+          ? { ax: x - len / 2, az: z + (Math.sign(P.z - z) * L.wallThickness) / 2, tx: 1, tz: 0, nx: 0, nz: Math.sign(P.z - z), len, wall }
+          : { ax: x + (Math.sign(P.x - x) * L.wallThickness) / 2, az: z - len / 2, tx: 0, tz: 1, nx: Math.sign(P.x - x), nz: 0, len, wall };
+        pre = reachMap();
+        best = pickBig(spec, [make(face, len / 2, true)], spec.near + 4);
+        if (!best) {
+          furniture.splice(furniture.indexOf(wall), 1);
+          grid.mark(core, wall, 0, 0);
+          walls--;
+          pre = reachMap();
+        }
+      }
+      if (!best) throw new Error(`layout: no wall for the fuse box that powers ${spec.powers}`);
+      commit(best, 'chaotic', spec.powers);
+    }
+
+    // The rest spread out evenly over every wall (best candidate). Spots are
+    // checked once up front; the spacing keeps later boxes clear of each other.
+    const need = job.count - F.chaotic.length;
+    const ok = cands.normal.filter((c) => valid(c));
+    for (let k = 0; k < need; k++) {
+      let best = null;
+      let bs = -1;
+      let seen = 0;
+      for (let tries = 0; tries < 1500 && seen < 24; tries++) {
+        const c = ok[r.int(ok.length)];
+        let nn = Infinity;
+        for (const o of placed) nn = Math.min(nn, Math.hypot(o.x - c.x, o.z - c.z));
+        if (nn < F.spacing) continue;
+        seen++;
+        if (nn > bs) [bs, best] = [nn, c];
+      }
+      if (!best) throw new Error(`layout: only room for ${placed.length} of ${job.count} fuse boxes`);
+      commit(best);
+    }
+  }
+
   // ---- 4. Station clusters ---------------------------------------------------
   const C = L.mess.clusters;
   const puzzleJobs = L.jobs.filter((j) => j.puzzle);
+  const floorJobs = puzzleJobs.filter((j) => !j.mount); // wall-mounted jobs get their own stage (4b)
   const noBuild = (x, z) => inRect(hub, x, z, 1.5);
   {
     const r = S('clusters');
@@ -281,7 +470,7 @@ export function generateMess(L) {
     // Anchor: the pinwheel under the kiln.
     const shd = puzzleJobs.find((j) => j.puzzle === 'shards');
     const anchor = { job: shd, size: 4, tpl: pinwheel(), anchor: true };
-    for (const job of puzzleJobs) {
+    for (const job of floorJobs) {
       let left = job.count - (job === shd ? 4 : 0);
       const weights = Object.entries(C.sizeWeights).map(([k, w]) => [Number(k), w]);
       while (left > 0) {
@@ -406,6 +595,7 @@ export function generateMess(L) {
       placed.st.forEach((s, k) => stations.push({ ...s, job: cl.job.id, type: cl.job.puzzle, cluster: ci, k }));
     }
   }
+
 
   // ---- 5. Solid clutter and junk piles ------------------------------------------
   const clutter = [];
@@ -620,11 +810,13 @@ export function generateMess(L) {
     const r = S('tiers');
     const maxD = Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ);
     for (const job of puzzleJobs) {
-      const mine = stations.filter((s) => s.job === job.id);
+      // Some stations come with a tier already (the fuse boxes that power things).
+      const fixed = stations.filter((s) => s.job === job.id && s.tier);
+      const mine = stations.filter((s) => s.job === job.id && !s.tier);
       const order = mine.map((s) => ({ s, key: (0.6 * Math.hypot(s.x - spawn.x, s.z - spawn.z)) / maxD + 0.4 * r() }));
       order.sort((a, b) => a.key - b.key);
       const tiers = [];
-      for (const [t, n] of Object.entries(job.tiers)) for (let i = 0; i < n; i++) tiers.push(t);
+      for (const [t, n] of Object.entries(job.tiers)) for (let i = 0; i < n - fixed.filter((s) => s.tier === t).length; i++) tiers.push(t);
       if (tiers.length !== mine.length) throw new Error(`layout: ${job.id} tiers add up to ${tiers.length}, expected ${mine.length}`);
       order.forEach((o, k) => (o.s.tier = tiers[k]));
     }

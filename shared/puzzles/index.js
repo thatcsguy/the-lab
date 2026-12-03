@@ -9,5 +9,6 @@
 import decanting from './decanting.js';
 import patchpanel from './patchpanel.js';
 import shards from './shards.js';
+import fusebox from './fusebox.js';
 
-export const PUZZLES = { decanting, patchpanel, shards };
+export const PUZZLES = { decanting, patchpanel, shards, fusebox };

@@ -130,3 +130,15 @@ export function standFor(x, z, ry, depth) {
   const k = depth / 2 + STAND_GAP;
   return { x: x + Math.sin(ry) * k, z: z + Math.cos(ry) * k, yaw: ry };
 }
+
+// Wall-mounted fuse boxes (shared/puzzles/fusebox.js). Sizes of the cabinet
+// body in metres; `y0` is the bottom edge, the station's `y` is its centre.
+// The back of the box stands `standoff` off the wall on brackets (clear of the
+// outer walls' wainscot).
+export const FUSE = {
+  normal: { w: 0.62, h: 0.8, d: 0.16, y0: 1.05 },
+  big: { w: 0.95, h: 1.1, d: 0.26, y0: 0.92 },
+  standoff: 0.12,
+  lampY: { normal: 2.17, big: 2.26 }, // the caged wall lamp above the box
+};
+export const fuseDims = (tier) => (tier === 'chaotic' ? FUSE.big : FUSE.normal);
