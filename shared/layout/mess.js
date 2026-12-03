@@ -183,8 +183,9 @@ export function generateMess(L) {
       return { cab, apron, stand: front };
     };
     const cabApron = (cab) => {
-      const [ax, az] = xf(cab.x, cab.z, cab.ry, 0, cab.d / 2 + 0.9);
-      return { x: ax, z: az, w: cab.w + 0.4, d: 1.8, ry: cab.ry };
+      // Deep enough that the eye view (camera ~2.5 m back) never sits inside furniture.
+      const [ax, az] = xf(cab.x, cab.z, cab.ry, 0, cab.d / 2 + 1.45);
+      return { x: ax, z: az, w: cab.w + 0.6, d: 2.9, ry: cab.ry };
     };
     const commit = (p) => {
       const id = `cab-${String(cabinets.length + 1).padStart(2, '0')}`;

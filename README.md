@@ -2,14 +2,31 @@
 
 A multiplayer browser game about being the cleaning crew for a mad scientist's lab.
 
-The lab is a 92 x 52 m room with three wings and a break room. Each wing holds 100 puzzle
-stations of one kind: the **Wet Lab** (Decanting Rack), the **Switch Room** (Patch Panel) and
-the **Glassworks** (Shard Table). Everything starts filthy. Walk up to a station, press
-<kbd>F</kbd> and the camera moves in to your own eyes at the bench: you work the real 3D
-objects with the mouse (lift and pour vials, pull and swap plugs, drag shards on the light
-table). There are no panels, counters or hint text. Other players see you working there and
-the station's progress lamp, but not the puzzle itself.
-Solved stations turn green, lose their mess, and the whole lab brightens as it gets cleaner.
+The lab is one 92 x 52 m room and it is a genuine mess. 100 each of three puzzle stations,
+the **Decanting Rack**, the **Patch Panel** and the **Shard Table**, stand in small clusters of
+one to four on whatever furniture was handy (benches, carts, islands, cabinet rows, light tables),
+mixed in with each other, partition baffles, overloaded shelving, junk piles, barrels, crates and
+litter. The break room is a calmer corner with the scoreboard and the staff notice.
+Walk up to a station, press <kbd>F</kbd> and the camera moves in to your own eyes at the bench:
+you work the real 3D objects with the mouse (lift and pour vials, pull and swap plugs, drag shards
+on the light table). There are no panels, counters or hint text. Other players see you working
+there and the station's progress lamp, but not the puzzle itself. Solved stations come clean,
+the litter around them disappears, and the whole lab brightens as it gets cleaner.
+
+**The Doctor's Filing System** is the room-scale job. 116 bits of glassware (round flasks,
+conical flasks, square bottles and tubes in three sizes, with one to three necks, coloured
+stoppers and coloured liquids) lie all over the lab. Each wears a catalogue tag that matches the
+crest on one of 13 filing cabinets, so you know which cabinet; which compartment is the puzzle.
+Every cabinet sorts by its own rule, and the only clue is what the doctor already shelved:
+- **A** cabinets show their rule in how they are built (painted silhouettes, enamel dots, brass studs).
+- **B** cabinets sort by one thing, and the two examples in each compartment differ in everything else.
+- **C** cabinets nest two rules: rows by one thing, columns by another (top row and left column shown).
+- **D**, the big one in the middle of the storage wall, does the same with more cubbies and a red herring.
+
+Pick an item up with <kbd>F</kbd> (you carry it in both hands, everyone sees it), walk it to its
+cabinet, press <kbd>F</kbd> facing the cabinet and point at a compartment: the item floats to the
+first free slot. Click. If it's right it stays; if not, the cabinet spits it back onto the floor.
+Any number of people can shelve into the same cabinet. <kbd>F</kbd> anywhere else puts it down.
 
 ## Run it locally
 
@@ -42,10 +59,14 @@ Dev commands are on unless `LAB_DEV=0` or `NODE_ENV=production`.
 | `?station=dec-017` | Join next to that station (`&open=1` also starts working on it) |
 | `?solve=120&partial=60` | Fully solve 120 random stations and half-solve 60 more |
 | `?cam=overview` | Top-down view of the whole lab |
+| `?file=60` | Shelve 60 random loose glassware items where they belong |
+| `?cab=cab-03` | Join in front of that filing cabinet |
+| `?item=42&hold=1` | Join next to loose item 42 (and pick it up) |
 | `?hud=0` | No-op (there is no HUD any more) |
 
 From the browser console: `lab.dev.goto('pat-004')`, `lab.dev.open('shd-010')`,
-`lab.dev.solve(50, 20)`, `lab.dev.reset()`, `lab.dev.overviewOn(true)`.
+`lab.dev.solve(50, 20)`, `lab.dev.reset()`, `lab.dev.overviewOn(true)`, `lab.dev.file(40)`,
+`lab.dev.gotoCab('cab-01')`, `lab.dev.gotoItem(42)`, `lab.dev.answer()` (where the held item goes).
 
 ## Controls
 
@@ -62,10 +83,11 @@ These follow the WoW / FFXIV "legacy" layout:
 | Mouse wheel | Zoom |
 | Space | Jump (you can hop onto benches) |
 | 1 / 2 / 3 | Wave / cheer / shrug |
-| F | Work on the station you're next to (or press the big red button) |
+| F | Work on the station you're next to, pick up or put down glassware, open a filing cabinet (or press the big red button) |
 | Left click / drag | At a station: pick up, pour, swap, drag. Wheel turns a shard on the rotated tier |
 | Hold the red lever | Restart the station (0.6 s hold) |
-| Esc, F, right click or any movement key | Step away from a station |
+| Left click at a cabinet | Shelve what you're carrying in the compartment you point at |
+| Esc, F, right click or any movement key | Step away from a station or cabinet |
 
 The only on-screen help is a pictogram staff notice on the break-room wall, and a small F
 keycap over a station for your first few visits.
@@ -80,9 +102,15 @@ server/index.js      HTTP static server + WebSocket endpoint at /ws, save file s
 server/game.js       GameServer: players, snapshots, validation, event dispatch
 server/events.js     Discrete event handlers (emotes, alarm, puz.*, dev.*)
 server/stations.js   StationManager: one occupant per station, moves, progress, saving
+server/filing.js     FilingManager: who holds what, shelving, spitting out, saving
+server/filing-gen.js The cabinets' hidden rules, examples and loose items (server only)
 shared/              Loaded by both Node and the browser
-  layout/lab.js      THE LAYOUT: room, walls, zones, generators, tiers. Edit this to rearrange.
-  layout/build.js    Expands the layout into furniture, stations, clutter and colliders
+  layout/lab.js      THE LAYOUT: room, jobs, hub, landmarks, mess settings, cabinets. Edit this.
+  layout/mess.js     The mess generator: clusters, baffles, cabinets, junk, litter, item spots
+  layout/templates.js Cluster templates (1 to 4 stations of a kind on their furniture)
+  layout/grid.js     Occupancy grid + flood fill (the reachability check)
+  layout/build.js    Wraps the generator output into stations, colliders and a hash
+  filing/*.js        Glassware attributes and liveries, cabinet grid geometry
   lab-layout.js      Movement/network constants + the built layout
   puzzles/*.js       Puzzle rules: generate(seed, tier), apply(state, move), progress, view
   protocol.js        Message format (documented at the top of the file)
@@ -90,6 +118,9 @@ public/              The client (plain ES modules, Three.js via an import map)
   js/main.js         Wiring, networking callbacks, interpolation, camera, main loop
   js/scene.js        Room shell, furniture, clutter, signs, scoreboard, grime, lighting
   js/stations.js     Instanced station props + progress beacons (about 30 draw calls)
+  js/items.js        Instanced glassware: loose, carried or shelved, with glide/spit animations
+  js/filing.js       Filing cabinets: carcass per grid, crest, hints, mess, lamp
+  js/cabinet-view.js Standing at a cabinet: eye-level camera, pointing, shelving
   js/props.js        The 3D props per puzzle type (base, 3 mess layers, clean layer)
   js/station-view.js Working at a station in the world: close-up camera, picking, lever, solve
   js/puzzles/*.js    One live 3D station per puzzle type (kit3d.js holds the shared bits)
@@ -102,12 +133,17 @@ Three.js is served from `node_modules/three` at `/vendor/three/`, so there's no 
 
 ### Layout
 
-`shared/layout/lab.js` is plain data. Zones own a rectangle and a generator (`islands`,
-`banks` or `pods`) with grid origin, pitch, skips and jitter. Tiers are counts per difficulty;
-`nearSpawnEasy` puts the easy ones closest to the break room. Both server and client build the
-same layout from it, and the client reloads itself if the server's layout hash differs. Saved
-progress is keyed by station id (`dec-017`), so changing a zone's generator renumbers its
-stations; use `LAB_RESET=1` after big layout changes.
+`shared/layout/lab.js` is plain data: the jobs (with counts and tier mixes), the hub rectangle and
+its stub walls, landmarks, mess settings (cluster sizes, how often clusters back onto a wall or
+sit next to their own kind, clutter counts) and where the filing cabinets go.
+`shared/layout/mess.js` turns that into the room, stage by stage, each stage with its own random
+stream: walls and landmarks, baffles and shelf runs, cabinets, station clusters (best-candidate
+placement with an aisle of at least 1.1 m between pieces of furniture), junk piles and solid junk,
+a flood fill from spawn that knocks out junk until every stand point is reachable, loose item
+spots and litter. Furniture can be rotated, so colliders can be oriented boxes. Tiers lean easy
+near the break room but every corner is mixed. Both server and client build the same layout,
+and the client reloads itself if the server's layout hash differs. Changing the seed renumbers
+everything and starts a fresh save.
 
 ### Networking model
 
@@ -136,6 +172,19 @@ The server holds the authoritative state, but it stays light so it is easy to ch
   `step` is 0 to 10 (10 = solved). Hidden decanting colours never leave the server.
 - Walking more than 3.5 m away, disconnecting or solving releases the station.
 
+### Filing
+
+- `welcome.filing` carries every item's looks, the cabinets' grids and tier A hints, and where
+  everything is. The rules and each item's home never leave the server.
+- `fil.take { i }` (within 1.6 m, empty hands, not at a station), `fil.drop`, and
+  `fil.place { c, s }` (within reach of the cabinet). A taken slot answers `{ t: 'fil', err }`
+  and you keep the item; a wrong compartment spits it out to a walkable spot in front of the
+  cabinet.
+- Everyone gets `{ t: 'fil', u: [[item, ...state]], fx }` on the snapshot tick. State is
+  `[0, x, y, z, ry, lie]` loose, `[1, playerId]` carried or `[2, cab, slot]` shelved; `fx`
+  says which placements were right (`ok`) or spat out (`spit`), for the animations.
+- Disconnecting drops what you carried. Filing state is saved in the same file as the stations.
+
 ### Adding a puzzle
 
 1. Write `shared/puzzles/<type>.js` with `generate`, `apply`, `progress`, `view`, `devSolve`
@@ -143,7 +192,7 @@ The server holds the authoritative state, but it stays light so it is easy to ch
 2. Write the live station in `public/js/puzzles/<type>.js` (see the contract at the top of
    `station-view.js`) and register it in `public/js/puzzles/index.js`.
 3. Add a prop builder in `public/js/props.js` (base, three mess layers, clean) and a beacon anchor.
-4. Add a zone for it in `shared/layout/lab.js`.
+4. Add a job for it in `shared/layout/lab.js` and cluster templates in `shared/layout/templates.js`.
 
 ## Known gaps
 

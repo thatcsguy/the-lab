@@ -746,4 +746,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // Handy for debugging from the console.
-window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, renderer, camera, camMode, get fil() { return fil; }, openCab: (c) => enterCabinet(c) };
+window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, BUILT, LAYOUT, renderer, camera, camMode, get fil() { return fil; }, openCab: (c) => enterCabinet(c) };

@@ -110,9 +110,24 @@ function buildMess(k, cab, r) {
   // Papers stacked on top and spilling.
   for (let i = 0; i < 4; i++) k.box(0.3, 0.05 + r() * 0.08, 0.22, i % 2 ? '#f4efe2' : '#e8e2cf', { x: (r() - 0.5) * (w - 0.5), y: h, z: (r() - 0.5) * 0.15, ry: (r() - 0.5) * 0.8 });
   for (let i = 0; i < 7; i++) k.box(0.21, 0.004, 0.29, '#f4efe2', { x: (r() - 0.5) * (w + 0.8), y: 0.004 + i * 0.001, z: front + 0.3 + r() * 0.7, ry: r() * 3 });
-  // Cobwebs in the top corners.
+  // Cobwebs in the top corners: a fan of fine threads with a couple of cross strands.
+  const thread = (x0, y0, x1, y1) => {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    k.box(len, 0.006, 0.006, '#e9eee9', { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: front + 0.005, rz: Math.atan2(y1 - y0, x1 - x0), center: true });
+  };
   for (const s of [-1, 1]) {
-    k.shard([[0, 0], [0.2, 0], [0, -0.2]], 0.004, '#dfe8e4', { x: s * (w / 2 - 0.08), y: h - 0.32, z: front - 0.02, rx: -Math.PI / 2, ry: s < 0 ? 0 : Math.PI, rz: 0 });
+    if (r() < 0.35) continue;
+    const cx = s * (w / 2 - 0.06);
+    const cy = h - 0.06;
+    const L = 0.18 + r() * 0.1;
+    for (const a of [0, 0.4, 0.8, 1.2, Math.PI / 2]) thread(cx, cy, cx - s * Math.cos(a) * L, cy - Math.sin(a) * L);
+    for (const f of [0.45, 0.8]) {
+      for (let j = 0; j < 4; j++) {
+        const a0 = [0, 0.4, 0.8, 1.2, Math.PI / 2][j];
+        const a1 = [0, 0.4, 0.8, 1.2, Math.PI / 2][j + 1];
+        thread(cx - s * Math.cos(a0) * L * f, cy - Math.sin(a0) * L * f, cx - s * Math.cos(a1) * L * f, cy - Math.sin(a1) * L * f);
+      }
+    }
   }
   // A dust sheet thrown over the top, hanging down one end.
   k.box(w * 0.5, 0.03, d + 0.1, '#b9b4a2', { x: -w * 0.2, y: h + 0.02, z: 0, rz: 0.03 });
@@ -142,7 +157,7 @@ export function buildCabinets(scene, filing) {
     const crest = new THREE.Mesh(crestGeo, new THREE.MeshBasicMaterial({ map: crestTexture(gen.livery) }));
     const cs = gen.tier === 'D' ? 1.25 : 1;
     crest.scale.setScalar(cs);
-    crest.position.set(0, cab.h + ped / 2 + 0.06 * cs, cab.d / 2 + 0.005);
+    crest.position.set(0, cab.h + 0.04 + 0.2 * cs, cab.d / 2 + 0.05); // proud of the moulding
     crest.position.applyMatrix4(M);
     crest.quaternion.setFromRotationMatrix(M);
     // Hang the crest a little proud of the pediment and slightly tilted, like a sign.

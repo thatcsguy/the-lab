@@ -9,7 +9,7 @@ import { BUILT } from '/shared/lab-layout.js';
 import { compOf, compRect, slotCount, inner } from '/shared/filing/cabinet.js';
 import { cabMatrix } from './items.js';
 
-const FOV = 52;
+const FOV = 60;
 
 export class CabinetView {
   constructor({ camera, canvas, items, filing, slotsOf, holding, send, onClose }) {
@@ -126,12 +126,16 @@ export class CabinetView {
   pose() {
     if (!this.isOpen) return this.lastPose;
     const c = this.cab;
-    // Far enough back that the whole front fits, crest included.
+    // Far enough back that the whole front fits, from the plinth to the top of
+    // the crest (taller on the grand tier D cabinet).
     const t = Math.tan(((FOV / 2) * Math.PI) / 180);
-    const fitH = c.h + 0.35;
-    const back = Math.max(fitH / 2 / t, c.w / 2 / (t * this.camera.aspect)) * 1.04;
-    const pos = new THREE.Vector3(this.mouse.x * 0.08, fitH / 2 + 0.15 + this.mouse.y * 0.05, c.d / 2 + back).applyMatrix4(this.M);
-    const look = new THREE.Vector3(this.mouse.x * 0.12, fitH / 2 + this.mouse.y * 0.08, c.d / 2).applyMatrix4(this.M);
+    const top = c.h + (c.tier === 'D' ? 0.62 : 0.5);
+    const bot = 0.12;
+    const fitH = top - bot;
+    const mid = (top + bot) / 2;
+    const back = Math.max(fitH / 2 / t, (c.w + 0.3) / 2 / (t * this.camera.aspect)) * 1.06;
+    const pos = new THREE.Vector3(this.mouse.x * 0.08, mid + this.mouse.y * 0.04, c.d / 2 + back).applyMatrix4(this.M);
+    const look = new THREE.Vector3(this.mouse.x * 0.1, mid + this.mouse.y * 0.06, c.d / 2).applyMatrix4(this.M);
     return (this.lastPose = { pos, look, fov: FOV });
   }
 
