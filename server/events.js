@@ -62,6 +62,25 @@ export const eventHandlers = {
     if (isIdx(data?.c) && isIdx(data?.s)) ctx.filing.place(player, data.c, data.s);
   },
 
+  // ---- The Reading Room ---------------------------------------------------------
+
+  'lib.take'(ctx, player, data) {
+    if (isIdx(data?.b)) ctx.library.take(player, data.b);
+  },
+
+  'lib.place'(ctx, player, data) {
+    if (isIdx(data?.b) && isIdx(data?.c) && isIdx(data?.s)) ctx.library.place(player, data.b, data.c, data.s);
+  },
+
+  'lib.pull'(ctx, player, data) {
+    if (isIdx(data?.c) && isIdx(data?.s)) ctx.library.pull(player, data.c, data.s);
+  },
+
+  'dev.lib'(ctx, player, data) {
+    if (!ctx.dev) return;
+    ctx.library.devShelve(Math.max(0, Math.min(400, data?.n | 0)), data?.seed | 0 || 1);
+  },
+
   // ---- Dev only (LAB_DEV=0 turns these off) ----------------------------------
 
   'dev.solve'(ctx, player, data) {
@@ -75,6 +94,7 @@ export const eventHandlers = {
     if (!ctx.dev) return;
     ctx.stations.reset();
     ctx.filing.reset();
+    ctx.library.reset();
   },
 
   'dev.file'(ctx, player, data) {

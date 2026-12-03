@@ -930,6 +930,8 @@ function wallArt(scene) {
   const P = (x, z, ry) => {
     if (blocked(x, z)) return;
     if (x > hub.minX && x < hub.maxX && z > hub.minZ - 0.5) return;
+    const lr = LAYOUT.library.rect;
+    if (x > lr.minX - 1 && x < lr.maxX + 1 && z > lr.minZ - 1 && z < lr.maxZ + 1) return;
     add(wallDecal(1.2, 1.6, poster(...all[n++ % all.length]), 128), x, 2.15, z, ry);
   };
   for (let x = minX + 5; x < maxX - 3; x += 9.5) {
@@ -1143,22 +1145,22 @@ function scoreboard(scene) {
       g.fillStyle = '#5be37a';
       g.fillText(`${Math.round(p.total * 100)}%`, W - 40, 70);
       g.textAlign = 'left';
-      let y = 142;
+      let y = 132;
       for (const z of LAYOUT.jobs) {
         const zp = p.jobs?.[z.id];
         if (!zp) continue;
         g.fillStyle = z.color;
-        g.font = '700 40px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
+        g.font = '700 36px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
         g.fillText(z.name, 40, y);
         g.fillStyle = '#2c3a34';
-        g.fillRect(380, y - 14, W - 610, 28);
+        g.fillRect(380, y - 12, W - 610, 24);
         g.fillStyle = z.color;
-        g.fillRect(380, y - 14, ((W - 610) * zp.solved) / Math.max(1, zp.count), 28);
+        g.fillRect(380, y - 12, ((W - 610) * zp.solved) / Math.max(1, zp.count), 24);
         g.fillStyle = '#f4efe2';
         g.textAlign = 'right';
         g.fillText(`${zp.solved}/${zp.count}`, W - 40, y);
         g.textAlign = 'left';
-        y += 50;
+        y += 43;
       }
       // Crew on shift: one little janitor cap per person.
       const crew = Math.max(0, p.crew ?? 0);
