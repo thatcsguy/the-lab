@@ -9,8 +9,8 @@ export const BOARD = { w: 720, h: 460 };
 
 export const TIERS = {
   easy: { plugs: 8, minSwaps: 3, label: 'Easy' },
-  medium: { plugs: 11, minSwaps: 5, label: 'Medium' },
-  hard: { plugs: 14, minSwaps: 7, label: 'Hard' },
+  medium: { plugs: 10, minSwaps: 5, label: 'Medium' },
+  hard: { plugs: 12, minSwaps: 7, label: 'Hard' },
 };
 
 function orient(p, q, s) {
@@ -100,31 +100,79 @@ function solvableWithin2(holes, edges, at) {
   return false;
 }
 
+// Playtest change: holes used to snap to the pegboard's 30 px grid, which
+// lined plugs up in rows and columns, so a cable running along a row could
+// not be told from one ending halfway. Holes are now jittered and then nudged
+// apart until no hole sits close to the straight run between two others (as
+// far as the board allows: every pair of holes can end up joined by some
+// cable). On top of that, the cables actually on the board at the start, and
+// in the solution, must keep well clear of every plug they don't end at.
+const MARGIN = { x: 62, y: 56 };
+export const CABLE_CLEAR = 30; // board units: a cable's gap to plugs it doesn't end at
+
+// The worst near-collinear triple: the smallest gap between a hole and the
+// straight run between two other holes. Board units.
+export function collinearity(holes) {
+  let m = Infinity;
+  const n = holes.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      for (let k = 0; k < n; k++) if (k !== i && k !== j) m = Math.min(m, segDist(holes[k], holes[i], holes[j]));
+    }
+  }
+  return m;
+}
+
+// Smallest gap between a cable, as plugged in `at`, and a plug it doesn't end at.
+export function cableClearance(holes, edges, at) {
+  let m = Infinity;
+  for (const [a, b] of edges) {
+    const A = holes[at[a]];
+    const B = holes[at[b]];
+    for (let h = 0; h < holes.length; h++) if (h !== at[a] && h !== at[b]) m = Math.min(m, segDist(holes[h], A, B));
+  }
+  return m;
+}
+
+function layoutScore(h, spacing) {
+  let m = collinearity(h);
+  for (let i = 0; i < h.length; i++) {
+    for (let j = i + 1; j < h.length; j++) {
+      const d = Math.hypot(h[i].x - h[j].x, h[i].y - h[j].y);
+      if (d < spacing) m = Math.min(m, d - spacing);
+    }
+  }
+  return m;
+}
+
+function placeHoles(r, N) {
+  const { w: W, h: H } = BOARD;
+  const spacing = N > 10 ? 100 : N > 8 ? 110 : 125;
+  const clampX = (x) => Math.min(W - MARGIN.x, Math.max(MARGIN.x, x));
+  const clampY = (y) => Math.min(H - MARGIN.y, Math.max(MARGIN.y, y));
+  const h = Array.from({ length: N }, () => ({ x: r.float(MARGIN.x, W - MARGIN.x), y: r.float(MARGIN.y, H - MARGIN.y) }));
+  let score = layoutScore(h, spacing);
+  // Hill climb: jiggle one hole at a time, keep it if the worst gap didn't shrink.
+  let step = 70;
+  for (let it = 0; it < 2400; it++) {
+    const i = r.int(N);
+    const old = h[i];
+    h[i] = { x: clampX(old.x + r.float(-step, step)), y: clampY(old.y + r.float(-step, step)) };
+    const s2 = layoutScore(h, spacing);
+    if (s2 >= score) score = s2;
+    else h[i] = old;
+    if (it % 300 === 299) step = Math.max(5, step * 0.8);
+  }
+  return h.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+}
+
+export const GEN = 2; // bump when generate() changes layouts; unsolved saves regenerate
+
 export function generate(seed, tier) {
   const cfg = TIERS[tier] ?? TIERS.easy;
   const r = rng(seed);
   const N = cfg.plugs;
-  const { w: W, h: H } = BOARD;
-
-  // Holes: well-spaced points on the pegboard's 30 px grid, in general
-  // position, so no cable can ever run straight through a third hole.
-  let holes = [];
-  let clear = 22;
-  for (let t = 0; t < 400 && holes.length < N; t++) {
-    holes = [];
-    let guard = 0;
-    while (holes.length < N && guard++ < 800) {
-      const p = { x: Math.round(r.float(60, W - 60) / 30) * 30, y: Math.round(r.float(55, H - 55) / 30) * 30 };
-      if (!holes.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > (N > 12 ? 92 : N > 9 ? 105 : 120))) continue;
-      let ok = true;
-      for (let i = 0; i < holes.length && ok; i++) {
-        for (let j = i + 1; j < holes.length && ok; j++) if (segDist(p, holes[i], holes[j]) < clear) ok = false;
-        for (let k = 0; k < holes.length && ok; k++) if (k !== i && segDist(holes[k], p, holes[i]) < clear) ok = false;
-      }
-      if (ok) holes.push(p);
-    }
-    if (t % 10 === 9) clear *= 0.85;
-  }
+  const holes = placeHoles(r, N);
 
   // Cables: a planar graph on the solved layout (plug i in hole i). Greedy
   // shortest non-crossing edges, max degree 4.
@@ -134,8 +182,10 @@ export function generate(seed, tier) {
   const deg = new Array(N).fill(0);
   const edges = [];
   const target = Math.round(N * 1.5);
+  const nearOther = (i, j) => holes.some((h, k) => k !== i && k !== j && segDist(h, holes[i], holes[j]) < CABLE_CLEAR);
   for (const [i, j] of cand) {
     if (deg[i] >= 4 || deg[j] >= 4) continue;
+    if (nearOther(i, j)) continue;
     const crossesExisting = edges.some(
       ([a, b]) => a !== i && a !== j && b !== i && b !== j && segmentsCross(holes[i], holes[j], holes[a], holes[b]),
     );
@@ -164,22 +214,29 @@ export function generate(seed, tier) {
   }
 
   // Scramble: plug k sits in hole at[k]. Keep drawing until it's properly
-  // tangled, far from the known solution, and not solvable in 1-2 swaps.
+  // tangled, far from the known solution, not solvable in 1-2 swaps, and no
+  // cable runs close past a plug it doesn't end at. If no draw manages the
+  // last part, take the valid one whose cables keep the widest berth.
   let at = null;
+  let best = null;
+  let bestClear = -1;
   let fallback = null;
-  for (let t = 0; t < 400; t++) {
+  for (let t = 0; t < 3000 && !at; t++) {
     const p = r.shuffle(holes.map((_, i) => i));
     const c = crossings(holes, edges, p).n;
     if (c === 0) continue;
     fallback ??= p;
     if (c < N / 2 || swapDistance(p) < cfg.minSwaps) continue;
+    const clear = cableClearance(holes, edges, p);
+    if (clear <= bestClear) continue;
     if (solvableWithin2(holes, edges, p)) continue;
-    at = p;
-    break;
+    best = p;
+    bestClear = clear;
+    if (clear >= CABLE_CLEAR) at = p;
   }
-  at ??= fallback;
+  at ??= best ?? fallback;
 
-  return { tier, holes, edges, initial: at.slice(), at, moves: 0, restarts: 0, solved: false, start: crossings(holes, edges, at).n };
+  return { gen: GEN, tier, holes, edges, initial: at.slice(), at, moves: 0, restarts: 0, solved: false, start: crossings(holes, edges, at).n };
 }
 
 // move = { op: 'swap', a, b } (plug indices) | { op: 'restart' }
@@ -238,4 +295,4 @@ export function view(state) {
   };
 }
 
-export default { type: 'patchpanel', name: 'Patch Panel', wo: 'WO-02', TIERS, generate, apply, progress, view, devSolve };
+export default { type: 'patchpanel', name: 'Patch Panel', wo: 'WO-02', gen: GEN, TIERS, generate, apply, progress, view, devSolve };
