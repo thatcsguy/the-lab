@@ -68,6 +68,9 @@ export class StationView {
       this.mod.move(hit, e);
       this.updateCursor(hit);
     });
+    canvas.addEventListener('pointerleave', () => {
+      if (this.isOpen && !this.solving) this.mod.leave?.();
+    });
     window.addEventListener('pointerup', (e) => {
       if (!this.isOpen || e.button !== 0) return;
       this.lever.held = false;
@@ -167,6 +170,17 @@ export class StationView {
   finishSolve() {
     const idx = this.station.idx;
     this.lastPose = this.pose();
+    // A module that can leave its solved object standing (the patch panel)
+    // hands the Group over to the station renderer instead of disposing it.
+    if (this.mod?.settle?.()) {
+      const g = this.group;
+      g.remove(this.lever.root);
+      disposeTree(this.lever.root);
+      this.mod.destroy();
+      this.mod = null;
+      this.group = null;
+      this.stations.keep(idx, g);
+    }
     this.closeNow();
     this.stations.celebrate(idx);
     this.onClose('solved');
