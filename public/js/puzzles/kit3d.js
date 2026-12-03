@@ -77,8 +77,34 @@ export function inked(mesh) {
   return mesh;
 }
 
+// Glass with an inked silhouette: clear where you look straight through it,
+// dark and opaque where the surface turns away (the edges of a tube). An
+// inverted-hull outline would show through transparent glass; this does not.
 export function glassMaterial() {
-  return new THREE.MeshBasicMaterial({ color: '#d8f3ff', transparent: true, opacity: 0.22, depthWrite: false });
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { clear: { value: new THREE.Color('#d8f3ff') }, ink: { value: new THREE.Color('#10141a') } },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = -mv.xyz;
+        vNormal = normalMatrix * normal;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 clear;
+      uniform vec3 ink;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        float f = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 2.5);
+        gl_FragColor = vec4(mix(clear, ink, f * 0.8), mix(0.10, 0.85, f));
+      }`,
+  });
 }
 
 // The reset lever: a steel plate, an arm with a red knob, and a small lamp.
@@ -132,6 +158,19 @@ export function makeLever() {
         lever.hold = Math.max(0, lever.hold - dt / 0.18);
       }
       pivot.rotation.x = UP + (DOWN - UP) * lever.hold;
+      // Stuck: every 2.2 s the arm twitches toward the player and the lamp
+      // swells, so a dead end points at the way out without any words.
+      let swell = 1;
+      if (lever.state === 'stuck' && !lever.held && lever.hold === 0) {
+        lever.stuckT = (lever.stuckT ?? 0) + dt * 1000;
+        const k = (lever.stuckT % 2200) / 300;
+        if (k < 1) {
+          const s = Math.sin(Math.PI * k);
+          pivot.rotation.x += 0.22 * s;
+          swell = 1 + 0.45 * s;
+        }
+      } else lever.stuckT = 1200; // first twitch about a second after getting stuck
+      lamp.scale.setScalar(swell);
       const c = lamp.material.color;
       if (lever.state === 'off') c.set('#333a40');
       else if (lever.state === 'stuck') c.set('#3a2a10').lerp(new THREE.Color('#ffb020'), 0.5 + 0.5 * Math.sin((now / 1200) * Math.PI * 2));
