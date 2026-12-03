@@ -4,6 +4,21 @@ export class Hud {
     this.el = document.getElementById('progress');
     this.last = '';
     this.solved = null;
+    this.feedEl = document.getElementById('feed');
+  }
+
+  // A short-lived line in the bottom-left feed ("Igor cleaned Patch Panel #016").
+  feed(text, color) {
+    if (!this.feedEl) return;
+    const row = document.createElement('div');
+    row.className = 'feed-row';
+    row.style.setProperty('--c', color ?? '#5be37a');
+    row.innerHTML = '<i></i>';
+    row.append(document.createTextNode(text));
+    this.feedEl.append(row);
+    while (this.feedEl.children.length > 4) this.feedEl.firstChild.remove();
+    setTimeout(() => row.classList.add('out'), 5000);
+    setTimeout(() => row.remove(), 5600);
   }
 
   set(p) {

@@ -41,6 +41,7 @@ export class PuzzleUI {
     this.infoEl = h('div', { class: 'pz-info' });
     this.toastEl = h('div', { class: 'pz-toast', hidden: '' });
     this.restartBtn = h('button', { class: 'pz-btn', onclick: () => this.restart() }, '↺ Restart');
+    this.backBtn = h('button', { class: 'pz-btn pz-back', hidden: '', onclick: () => this.close('solved') }, 'Back to work (F)');
     const closeBtn = h('button', { class: 'pz-btn pz-close', title: 'Close (Esc)', onclick: () => this.close('user') }, '✕');
     this.body = h('div', { class: 'pz-body' });
     this.hintEl = h('div', { class: 'pz-hint' });
@@ -55,7 +56,7 @@ export class PuzzleUI {
         h('div', { class: 'pz-tab' }, h('b', { text: puz.wo }), ` ${puz.name}`),
         h('div', { class: 'pz-id' }, h('span', { text: `#${station.id.split('-')[1]}` }), h('span', { class: `pz-tier pz-tier-${station.tier}`, text: tierLabel })),
         this.infoEl,
-        h('div', { class: 'pz-actions' }, this.restartBtn, closeBtn),
+        h('div', { class: 'pz-actions' }, this.restartBtn, this.backBtn, closeBtn),
       ),
       h('div', { class: 'pz-mat' }, this.body, this.toastEl, this.stamp),
       h('footer', { class: 'pz-foot' }, this.hintEl, h('span', { class: 'pz-keys', text: 'Esc or F to step away' })),
@@ -119,7 +120,9 @@ export class PuzzleUI {
   celebrate() {
     if (this.closing) return;
     this.stamp.hidden = false;
-    this.restartBtn.disabled = true;
+    this.restartBtn.hidden = true;
+    this.backBtn.hidden = false;
+    this.backBtn.focus({ preventScroll: true });
     const mat = this.stamp.parentElement;
     const colors = ['#ff5d73', '#4fa8ff', '#ffd23f', '#5fd35f', '#b07cff', '#ff9f43'];
     for (let i = 0; i < 46; i++) {
@@ -131,7 +134,7 @@ export class PuzzleUI {
       c.style.setProperty('--r', `${Math.random() * 720 - 360}deg`);
       mat.append(c);
     }
-    this.closing = setTimeout(() => this.close('solved'), 1900);
+    this.closing = setTimeout(() => this.close('solved'), 2500);
   }
 
   close(reason) {

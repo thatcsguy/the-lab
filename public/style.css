@@ -28,6 +28,9 @@ body {
 
 body.in-puzzle #progress,
 body.in-puzzle #prompt,
+body.in-puzzle #help,
+body.in-puzzle #hud,
+body.in-puzzle #feed,
 body.no-hud .hud,
 body.no-hud #prompt {
   display: none !important;
@@ -164,6 +167,52 @@ body.no-hud #prompt {
   background: rgba(10, 16, 14, 0.7);
   border: 2px solid #ffffff14;
   border-radius: 10px;
+}
+
+#feed {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.feed-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  font: 800 14px var(--font);
+  color: #f4efe2;
+  background: rgba(22, 33, 29, 0.88);
+  border: 2px solid var(--c);
+  border-radius: 999px;
+  width: max-content;
+  animation: feed-in 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+  transition:
+    opacity 0.5s,
+    transform 0.5s;
+}
+
+.feed-row i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.feed-row.out {
+  opacity: 0;
+  transform: translateX(-20px);
+}
+
+@keyframes feed-in {
+  from {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
 }
 
 #help summary {
@@ -357,6 +406,26 @@ kbd {
 
 .pz-btn.confirm {
   background: #ffd23f;
+}
+
+.pz-btn[hidden] {
+  display: none;
+}
+
+.pz-back {
+  background: #5be37a;
+  animation: pz-back-in 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.pz-back:hover:not(:disabled) {
+  background: #7ff09a;
+}
+
+@keyframes pz-back-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
 }
 
 .pz-close {
@@ -553,7 +622,7 @@ kbd {
 }
 
 .patch .cable-g.dim {
-  opacity: 0.3;
+  opacity: 0.55;
 }
 
 .patch .cable-g.lit .cable {
@@ -607,6 +676,7 @@ kbd {
 /* Shards */
 .shards .shard {
   cursor: grab;
+  filter: drop-shadow(0 6px 4px #0008);
 }
 
 .shards .shard:not(.locked):hover {
@@ -620,6 +690,7 @@ kbd {
 
 .shards .shard.locked {
   cursor: default;
+  filter: brightness(1.25);
 }
 
 .shards .shard.flash {

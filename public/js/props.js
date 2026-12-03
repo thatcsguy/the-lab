@@ -20,7 +20,7 @@ const STEEL_DARK = '#3b4552';
 export const BEACON = {
   decanting: { x: 0.62, z: -0.3, y0: 0.95, top: 2.1 },
   patchpanel: { x: 0.32, z: -0.1, y0: 1.8, top: 2.15 },
-  shards: { x: 0.6, z: -0.36, y0: 0.9, top: 2.0 },
+  shards: { x: 0.6, z: -0.36, y0: 0.9, top: 1.65 },
 };
 
 function decanting() {

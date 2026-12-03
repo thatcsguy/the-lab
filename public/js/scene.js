@@ -152,6 +152,7 @@ export function buildLab() {
     signs[z.id] = zoneSigns(scene, z);
   }
   const board = scoreboard(scene);
+  wallArt(scene);
 
   // Alarm lamp on the ceiling of the hub, toggled by the shared world state.
   const alarm = alarmLamp(LAYOUT.spawn.x, LAYOUT.spawn.z - 4);
@@ -607,7 +608,7 @@ function zoneSigns(scene, zone) {
       // Hang the sign just inside the zone, facing out, so you read it as you
       // approach the door. Single-sided: from inside the zone it's invisible,
       // and the neighbouring zone's sign (facing you) shows instead.
-      const b = canvasPlane(3.2, 0.9, 128, false);
+      const b = canvasPlane(3.8, 0.95, 128, false);
       if (w.x !== undefined) {
         const sx = Math.sign((r.minX + r.maxX) / 2 - w.x);
         p.x += sx * 0.45;
@@ -617,12 +618,13 @@ function zoneSigns(scene, zone) {
         p.z += sz * 0.45;
         b.mesh.rotation.y = sz > 0 ? Math.PI : 0;
       }
-      b.mesh.position.set(p.x, 3.1, p.z);
+      const SY = 3.35;
+      b.mesh.position.set(p.x, SY, p.z);
       scene.add(b.mesh);
       // Hanging wires.
       for (const s of [-1, 1]) {
-        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, ROOM.height - 3.55), new THREE.MeshBasicMaterial({ color: 0x222222 }));
-        wire.position.set(p.x + (w.x === undefined ? s * 1.4 : 0), (ROOM.height + 3.55) / 2, p.z + (w.x === undefined ? 0 : s * 1.4));
+        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, ROOM.height - SY - 0.5), new THREE.MeshBasicMaterial({ color: 0x222222 }));
+        wire.position.set(p.x + (w.x === undefined ? s * 1.8 : 0), (ROOM.height + SY + 0.5) / 2, p.z + (w.x === undefined ? 0 : s * 1.8));
         scene.add(wire);
       }
       boards.push(b);
@@ -638,17 +640,25 @@ function zoneSigns(scene, zone) {
       g.fillStyle = zone.color;
       g.fillRect(0, 0, 26, H);
       g.fillStyle = '#f4efe2';
-      g.font = '800 50px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
       g.textBaseline = 'middle';
-      g.fillText(zone.name.toUpperCase(), 52, H * 0.36);
-      g.font = '700 34px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
+      // Shrink the title until it fits the board.
+      const title = zone.name.toUpperCase();
+      let fs = 60;
+      do {
+        g.font = `800 ${fs}px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif`;
+        fs -= 2;
+      } while (g.measureText(title).width > W - 90 && fs > 20);
+      g.fillText(title, 52, H * 0.33);
+      g.font = '700 32px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
       g.fillStyle = zone.color;
-      g.fillText(`${solved} / ${count} clean`, 52, H * 0.74);
-      const bw = W - 380;
+      g.fillText(`${solved} / ${count} clean`, 52, H * 0.68);
+      // Full-width progress bar along the bottom edge.
+      const bx = 52;
+      const bw = W - bx - 24;
       g.fillStyle = '#2c3a34';
-      g.fillRect(340, H * 0.66, bw, 18);
+      g.fillRect(bx, H - 22, bw, 10);
       g.fillStyle = zone.color;
-      g.fillRect(340, H * 0.66, (bw * solved) / Math.max(1, count), 18);
+      g.fillRect(bx, H - 22, (bw * solved) / Math.max(1, count), 10);
       b.tex.needsUpdate = true;
     }
   };
@@ -664,11 +674,175 @@ function zoneSigns(scene, zone) {
   };
 }
 
+// ---- Wall art: stencilled wing names and safety posters ------------------------
+
+// A flat transparent canvas decal for walls. `paint(g, W, H)` draws it.
+function wallDecal(w, h, paint, pxPerM = 96) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * pxPerM);
+  canvas.height = Math.round(h * pxPerM);
+  paint(canvas.getContext('2d'), canvas.width, canvas.height);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+}
+
+const FONT = 'ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
+
+function stencil(name, color) {
+  return (g, W, H) => {
+    g.fillStyle = color;
+    g.globalAlpha = 0.85;
+    let fs = H * 0.8;
+    do {
+      g.font = `900 ${fs}px ${FONT}`;
+      fs -= 4;
+    } while (g.measureText(name).width > W * 0.96);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(name, W / 2, H * 0.54);
+    // Scuff it up a little so it reads as paint.
+    g.globalCompositeOperation = 'destination-out';
+    const r = rng(name.length * 31);
+    for (let i = 0; i < 90; i++) {
+      g.globalAlpha = 0.2 + r() * 0.5;
+      g.fillRect(r() * W, r() * H, 2 + r() * 14, 1 + r() * 3);
+    }
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+  };
+}
+
+// Poster: coloured header band with a pictogram and two lines of text.
+function poster(head, headColor, icon, line1, line2) {
+  return (g, W, H) => {
+    g.fillStyle = '#f4efe2';
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#16211d';
+    g.lineWidth = 6;
+    g.strokeRect(3, 3, W - 6, H - 6);
+    g.fillStyle = headColor;
+    g.fillRect(6, 6, W - 12, H * 0.2);
+    g.fillStyle = headColor === '#ffd23f' ? '#16211d' : '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `900 ${H * 0.12}px ${FONT}`;
+    g.fillText(head, W / 2, 6 + H * 0.1);
+    icon(g, W / 2, H * 0.5, H * 0.2);
+    g.fillStyle = '#16211d';
+    g.font = `800 ${H * 0.085}px ${FONT}`;
+    g.fillText(line1, W / 2, H * 0.78);
+    g.font = `700 ${H * 0.065}px ${FONT}`;
+    g.fillStyle = '#4a5a52';
+    g.fillText(line2, W / 2, H * 0.89);
+  };
+}
+
+const ICONS = {
+  hazard(g, x, y, r) {
+    g.fillStyle = '#ffd23f';
+    g.strokeStyle = '#16211d';
+    g.lineWidth = r * 0.12;
+    g.beginPath();
+    g.moveTo(x, y - r);
+    g.lineTo(x + r * 1.1, y + r * 0.85);
+    g.lineTo(x - r * 1.1, y + r * 0.85);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#16211d';
+    g.font = `900 ${r * 1.1}px ${FONT}`;
+    g.fillText('!', x, y + r * 0.25);
+  },
+  drop(g, x, y, r) {
+    g.fillStyle = '#2ec4b6';
+    g.beginPath();
+    g.moveTo(x, y - r);
+    g.bezierCurveTo(x + r * 0.9, y, x + r * 0.8, y + r * 0.9, x, y + r * 0.9);
+    g.bezierCurveTo(x - r * 0.8, y + r * 0.9, x - r * 0.9, y, x, y - r);
+    g.fill();
+  },
+  bolt(g, x, y, r) {
+    g.fillStyle = '#ff9f43';
+    g.beginPath();
+    for (const [a, b] of [[0.2, -1], [-0.55, 0.15], [-0.05, 0.15], [-0.25, 1], [0.55, -0.2], [0.05, -0.2]]) g.lineTo(x + a * r, y + b * r);
+    g.closePath();
+    g.fill();
+  },
+  goggles(g, x, y, r) {
+    g.strokeStyle = '#16211d';
+    g.lineWidth = r * 0.16;
+    g.fillStyle = '#b388ff';
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(x + s * r * 0.55, y, r * 0.45, r * 0.38, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+    g.beginPath();
+    g.moveTo(x - r * 1.4, y);
+    g.lineTo(x + r * 1.4, y);
+    g.stroke();
+  },
+  counter(g, x, y, r) {
+    g.fillStyle = '#16211d';
+    g.fillRect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8);
+    g.fillStyle = '#ff5d73';
+    g.font = `900 ${r * 1.5}px ${FONT}`;
+    g.fillText('0', x, y + r * 0.08);
+  },
+};
+
+function wallArt(scene) {
+  const add = (mesh, x, y, z, ry) => {
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = ry;
+    scene.add(mesh);
+  };
+  const zone = (id) => LAYOUT.zones.find((z) => z.id === id);
+  const E = 0.03; // off the wall
+  const { minX, maxX, minZ } = ROOM;
+  // Stencilled wing names, big, on each wing's far wall.
+  const dec = zone('dec');
+  const pat = zone('pat');
+  const shd = zone('shd');
+  if (dec) add(wallDecal(18, 2.2, stencil(dec.name.toUpperCase(), dec.color)), minX + E, 3.6, 0, Math.PI / 2);
+  if (pat) add(wallDecal(18, 2.2, stencil(pat.name.toUpperCase(), pat.color)), maxX - E, 3.6, 0, -Math.PI / 2);
+  if (shd) add(wallDecal(18, 2.2, stencil(shd.name.toUpperCase(), shd.color)), 0, 3.6, minZ + E, 0);
+  // Safety posters along the walls, above the wainscot.
+  const P = (args, x, z, ry) => add(wallDecal(1.2, 1.6, poster(...args), 128), x, 2.15, z, ry);
+  const wet = ['CAUTION', '#ffd23f', ICONS.hazard, 'WET FLOOR', 'Mop before you hop'];
+  const spill = ['DAYS SINCE', '#ff5d73', ICONS.counter, 'LAST SPILL', 'Keep it that way'];
+  const decant = ['REMEMBER', '#2ec4b6', ICONS.drop, 'LIKE GOES', 'WITH LIKE'];
+  const volt = ['DANGER', '#ff9f43', ICONS.bolt, 'HIGH VOLTAGE', 'No crossed wires'];
+  const tidy = ['NOTICE', '#4fa8ff', ICONS.hazard, 'TIDY CABLES', 'Tangles cost lives'];
+  const glass = ['WARNING', '#b388ff', ICONS.goggles, 'WEAR GOGGLES', 'Glass bites'];
+  const sharp = ['CAUTION', '#ffd23f', ICONS.hazard, 'SHARP EDGES', 'Mind the shards'];
+  // Wet Lab: north and south walls.
+  P(wet, -40, minZ + E, 0);
+  P(spill, -28, minZ + E, 0);
+  P(decant, -36, ROOM.maxZ - E, Math.PI);
+  P(wet, -24, ROOM.maxZ - E, Math.PI);
+  P(spill, minX + E, -14, Math.PI / 2);
+  P(decant, minX + E, 14, Math.PI / 2);
+  // Switch Room.
+  P(volt, 40, minZ + E, 0);
+  P(tidy, 26, minZ + E, 0);
+  P(volt, 34, ROOM.maxZ - E, Math.PI);
+  P(tidy, 22, ROOM.maxZ - E, Math.PI);
+  P(volt, maxX - E, -14, -Math.PI / 2);
+  P(tidy, maxX - E, 14, -Math.PI / 2);
+  // Glassworks.
+  P(glass, -12, minZ + E, 0);
+  P(sharp, 12, minZ + E, 0);
+}
+
 // Big hanging scoreboard in the break room.
 function scoreboard(scene) {
   const b = canvasPlane(7, 2.2);
   const sp = LAYOUT.spawn;
-  b.mesh.position.set(sp.x, 3.6, sp.z - 6.5);
+  b.mesh.position.set(sp.x, 3.2, sp.z - 6.5);
   scene.add(b.mesh);
   let last = '';
   return {
