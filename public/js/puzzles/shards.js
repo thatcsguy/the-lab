@@ -3,13 +3,13 @@
 // when it fits. On the rotated tier a click (or the wheel) turns a shard 90°.
 // Dragging is local; only drops go to the server, which decides the snap.
 import * as THREE from 'three';
-import { SCALE as K, pointInPoly } from '/shared/puzzles/shards.js';
+import { SCALE as K, SNAP, pointInPoly } from '/shared/puzzles/shards.js';
 import { Tweens, ease, lerp } from './kit3d.js';
 
 const S = 0.00124; // metres per board unit
 const TOP = 0.914; // just above the glass
 const STEP = 0.0006; // stacking height per shard
-const LIFT = 0.03;
+const LIFT = 0.012; // kept low so a held shard draws close to where it really is
 const PX = 2; // texture pixels per board unit
 
 const toLocal = (bx, by, y = TOP) => new THREE.Vector3((bx - 500) * S, y, (by - 280) * S);
@@ -51,6 +51,55 @@ function paintGlass(poly, shape, edges = true) {
   g.lineTo(100 * K, 250 * K);
   g.closePath();
   g.fill();
+  // Dried green residue below a wavy tide line, so top and bottom pieces differ.
+  g.save();
+  g.beginPath();
+  g.moveTo(0, 400 * K);
+  for (let x = 0; x <= 200; x += 4) g.lineTo(x * K, (150 + 6 * Math.sin(x / 28)) * K);
+  g.lineTo(200 * K, 400 * K);
+  g.closePath();
+  g.fillStyle = 'rgba(95, 211, 95, 0.28)';
+  g.fill();
+  g.restore();
+  g.beginPath();
+  for (let x = 0; x <= 200; x += 4) g.lineTo(x * K, (150 + 6 * Math.sin(x / 28)) * K);
+  g.lineWidth = 2.5;
+  g.strokeStyle = 'rgba(40, 130, 60, 0.7)';
+  g.stroke();
+  // A frosted hazard label (a pictogram, no words).
+  g.beginPath();
+  g.roundRect(102 * K, 160 * K, 38 * K, 48 * K, 6);
+  g.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  g.fill();
+  g.lineWidth = 2;
+  g.strokeStyle = 'rgba(20, 60, 74, 0.6)';
+  g.stroke();
+  g.beginPath();
+  g.moveTo(121 * K, 168 * K);
+  g.lineTo(134 * K, 192 * K);
+  g.lineTo(108 * K, 192 * K);
+  g.closePath();
+  g.lineWidth = 3;
+  g.strokeStyle = 'rgba(200, 120, 20, 0.9)';
+  g.stroke();
+  g.beginPath();
+  g.arc(121 * K, 186 * K, 2.5, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(200, 120, 20, 0.9)';
+  g.fill();
+  g.fillRect(119.8 * K, 174 * K, 2.4 * K, 8 * K);
+  // A few scratches on the right-hand side.
+  g.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+  g.lineWidth = 1.5;
+  for (const [x0, y0, x1, y1] of [
+    [150, 60, 178, 92],
+    [160, 205, 186, 196],
+    [136, 118, 150, 140],
+  ]) {
+    g.beginPath();
+    g.moveTo(x0 * K, y0 * K);
+    g.lineTo(x1 * K, y1 * K);
+    g.stroke();
+  }
   // Graduations.
   g.strokeStyle = 'rgba(20, 60, 74, 0.85)';
   g.fillStyle = 'rgba(20, 60, 74, 0.85)';
@@ -83,6 +132,55 @@ function paintGlass(poly, shape, edges = true) {
   tex.anisotropy = 4;
   return { tex, b };
 }
+
+// The light table itself: a soft backlit gradient with an inspection grid.
+function paintTable() {
+  const c = document.createElement('canvas');
+  c.width = 1000;
+  c.height = 560;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(500, 280, 40, 500, 280, 600);
+  grd.addColorStop(0, '#f4fcff');
+  grd.addColorStop(1, '#c4e8f8');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 1000, 560);
+  for (let x = 0; x <= 1000; x += 40) {
+    g.fillStyle = x % 200 === 0 ? 'rgba(60,120,150,0.18)' : 'rgba(60,120,150,0.10)';
+    g.fillRect(x, 0, 1, 560);
+  }
+  for (let y = 0; y <= 560; y += 40) {
+    g.fillStyle = y % 200 === 0 ? 'rgba(60,120,150,0.18)' : 'rgba(60,120,150,0.10)';
+    g.fillRect(0, y, 1000, 1);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// A diagonal white band for the solved sheen.
+function paintSheen() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 256, 0);
+  grd.addColorStop(0, 'rgba(255,255,255,0)');
+  grd.addColorStop(0.45, 'rgba(255,255,255,0)');
+  grd.addColorStop(0.5, 'rgba(255,255,255,0.9)');
+  grd.addColorStop(0.55, 'rgba(255,255,255,0)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+const hash = (i) => {
+  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+};
 
 function paintOutline(shape) {
   const b = bbox(shape);
@@ -125,33 +223,68 @@ export default {
     const tweens = new Tweens();
     const shape = view.shape;
 
+    // The backlit table surface.
+    const table = new THREE.Mesh(
+      new THREE.PlaneGeometry(1000 * S, 560 * S).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: paintTable() }),
+    );
+    table.position.set(0, TOP - 0.0012, 0);
+    group.add(table);
+
     // The dashed outline of the vessel, offset to where it goes.
     const ol = paintOutline(shape);
-    const outlineMesh = quad(ol.b, 0, 0, new THREE.MeshBasicMaterial({ map: ol.tex, transparent: true, depthWrite: false }));
+    const outlineMat = new THREE.MeshBasicMaterial({ map: ol.tex, transparent: true, depthWrite: false });
+    const outlineMesh = quad(ol.b, 0, 0, outlineMat);
     outlineMesh.position.copy(toLocal(T.x, T.y, TOP - 0.0005));
+    outlineMesh.renderOrder = 1;
     group.add(outlineMesh);
 
     const pieces = view.pieces.map((pc, i) => {
       const { tex, b } = paintGlass(pc.poly, shape);
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
       const mesh = quad(b, pc.cx, pc.cy, mat);
-      const shadowMat = new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false });
-      const shadow = quad(b, pc.cx, pc.cy, shadowMat);
-      shadow.geometry.dispose();
-      shadow.geometry = mesh.geometry;
-      shadow.visible = false;
+      // White flash on top (additive, so it reads white rather than saturated cyan).
+      const flashMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+      const flashMesh = new THREE.Mesh(mesh.geometry, flashMat);
+      flashMesh.position.y = 0.0002;
+      mesh.add(flashMesh);
+      const shadowMat = new THREE.MeshBasicMaterial({ map: tex, color: 0x1d4a66, transparent: true, opacity: 0.22, depthWrite: false });
+      const shadow = new THREE.Mesh(mesh.geometry, shadowMat);
       const pivot = new THREE.Group();
       pivot.add(mesh);
       group.add(pivot, shadow);
       const q = view.pos[i];
-      return { i, pc, pivot, mesh, mat, shadow, x: q.x, y: q.y, rot: q.rot, rotVis: q.rot, lock: q.lock, lift: 0, liftTo: 0, flash: 0, dragging: false };
+      return {
+        i, pc, pivot, mesh, mat, flashMat, flashMesh, shadow, shadowMat,
+        x: q.x, y: q.y, rot: q.rot, rotVis: q.rot, lock: q.lock,
+        lift: 0, liftTo: 0, flash: 0, wob: 0, dragging: false, sent: null, slide: null,
+        tilt: q.lock ? 0 : (hash(i) - 0.5) * 14,
+      };
     });
     let order = pieces.map((p) => p.i);
     const sortLocked = () => (order = [...order.filter((i) => pieces[i].lock), ...order.filter((i) => !pieces[i].lock)]);
     sortLocked();
 
-    let drag = null; // { p, off, start, moved }
+    // The whole vessel, faded in over the pieces when it's solved.
+    const whole = paintGlass(shape, shape, false);
+    const wholeMat = new THREE.MeshBasicMaterial({ map: whole.tex, transparent: true, opacity: 0, depthWrite: false });
+    const wholeMesh = quad(whole.b, 0, 0, wholeMat);
+    wholeMesh.position.copy(toLocal(T.x, T.y, TOP + 0.0008 + pieces.length * STEP + 0.0004));
+    wholeMesh.renderOrder = 200;
+    wholeMesh.visible = false;
+    const sheenTex = paintSheen();
+    const sheenMat = new THREE.MeshBasicMaterial({ map: sheenTex, alphaMap: whole.tex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const sheen = new THREE.Mesh(wholeMesh.geometry, sheenMat);
+    sheen.position.y = 0.0003;
+    sheen.renderOrder = 201;
+    wholeMesh.add(sheen);
+    group.add(wholeMesh);
+
+    let drag = null; // { P, off, start, moved, turned }
     let hover = -1;
+    let wheelAcc = 0;
+    let wheelUntil = 0;
+    let clock = 0;
 
     function boardAt(hit) {
       const pt = hit.local.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -TOP), new THREE.Vector3());
@@ -159,7 +292,8 @@ export default {
       return { x: pt.x / S + 500, y: pt.z / S + 280 };
     }
 
-    // Topmost loose shard under a board point.
+    // Topmost loose shard under a board point; thin slivers are easier to
+    // pick up because a near miss falls back to the closest centre.
     function pieceAt(b) {
       if (!b) return -1;
       for (let k = order.length - 1; k >= 0; k--) {
@@ -173,7 +307,17 @@ export default {
         const ly = cy - dx * Math.sin(a) + dy * Math.cos(a);
         if (pointInPoly(lx, ly, poly) && pointInPoly(lx, ly, shape)) return P.i;
       }
-      return -1;
+      let best = -1;
+      let bd = 26;
+      for (const P of pieces) {
+        if (P.lock) continue;
+        const d = Math.hypot(b.x - (P.x + P.pc.cx), b.y - (P.y + P.pc.cy));
+        if (d < bd) {
+          bd = d;
+          best = P.i;
+        }
+      }
+      return best;
     }
 
     function toTop(i) {
@@ -185,14 +329,21 @@ export default {
       const { cx, cy } = P.pc;
       const k = order.indexOf(P.i);
       const y = TOP + 0.0008 + k * STEP;
+      const up = Math.max(0, P.lift / LIFT);
       P.pivot.position.copy(toLocal(P.x + cx, P.y + cy, y + P.lift));
-      P.pivot.rotation.y = (-P.rotVis * Math.PI) / 180;
+      P.pivot.rotation.y = (-(P.rotVis + P.wob + P.tilt) * Math.PI) / 180;
+      P.pivot.scale.setScalar(1 + 0.03 * Math.min(1, up));
       P.mesh.renderOrder = 10 + k;
-      P.mat.color.setScalar(1 + P.flash);
-      P.shadow.visible = P.lift > 0.002;
+      P.flashMesh.renderOrder = 10 + k;
+      P.flashMat.opacity = Math.max(0, P.flash) * 0.6;
+      P.mat.color.setScalar(1 + (hover === P.i && !P.dragging ? 0.06 : 0));
+      // Loose glass lies on the table and throws a soft blue shadow; fused glass sits flush.
+      P.shadow.visible = !P.lock && P.pivot.visible;
       if (P.shadow.visible) {
-        P.shadow.position.copy(toLocal(P.x + cx + 8, P.y + cy + 8, TOP + 0.0004));
+        const off = 2 + Math.min(1, up) * 9;
+        P.shadow.position.copy(toLocal(P.x + cx + off, P.y + cy + off, TOP + 0.0004));
         P.shadow.rotation.y = P.pivot.rotation.y;
+        P.shadowMat.opacity = 0.12 + 0.14 * Math.min(1, up);
         P.shadow.renderOrder = 9;
       }
     }
@@ -204,15 +355,32 @@ export default {
     }
 
     function flash(P, delay = 0) {
-      tweens.add(300, (k) => (P.flash = Math.sin(k * Math.PI) * 1.1), null, ease.linear, delay);
+      tweens.add(300, (k) => (P.flash = Math.sin(k * Math.PI)), null, ease.linear, delay);
     }
 
     function drop(P) {
-      send({ op: 'drop', i: P.i, x: Math.round(P.x * 10) / 10, y: Math.round(P.y * 10) / 10, rot: P.rot });
+      P.sent = { x: Math.round(P.x * 10) / 10, y: Math.round(P.y * 10) / 10, rot: P.rot };
+      send({ op: 'drop', i: P.i, ...P.sent });
     }
 
-    function turn(P) {
-      P.rot = (P.rot + 90) % 360;
+    function turn(P, dir = 1) {
+      P.rot = (((P.rot + 90 * dir) % 360) + 360) % 360;
+      P.tilt = 0;
+    }
+
+    const nearHome = (P) => Math.abs(P.x - T.x) < SNAP && Math.abs(P.y - T.y) < SNAP;
+
+    function slideTo(P, q, ms, e, done) {
+      if (P.slide) tweens.cancel(P.slide);
+      const from = { x: P.x, y: P.y };
+      P.slide = tweens.add(ms, (k) => ((P.x = lerp(from.x, q.x, k)), (P.y = lerp(from.y, q.y, k))), () => ((P.slide = null), done?.()), e);
+    }
+
+    function endDrag() {
+      if (!drag) return;
+      drag.P.dragging = false;
+      drag.P.liftTo = 0;
+      drag = null;
     }
 
     return {
@@ -224,32 +392,45 @@ export default {
         view = v;
         v.pos.forEach((q, i) => {
           const P = pieces[i];
-          if (P.dragging) return;
-          const wasLocked = P.lock;
-          if (q.lock && !wasLocked) {
-            // Settles flush into the outline and flashes.
-            const from = { x: P.x, y: P.y };
+          if (q.lock && !P.lock) {
+            // A snap wins even if the shard was grabbed again in the meantime.
+            if (P.dragging) endDrag();
             P.lock = true;
             P.rot = q.rot;
-            tweens.add(120, (k) => ((P.x = lerp(from.x, q.x, k)), (P.y = lerp(from.y, q.y, k))), () => flash(P), ease.outCubic);
-          } else if (restarted || P.x !== q.x || P.y !== q.y || P.rot !== q.rot) {
-            const from = { x: P.x, y: P.y };
+            P.tilt = 0;
+            P.sent = null;
+            slideTo(P, q, 120, ease.outCubic, () => flash(P));
+            return;
+          }
+          if (P.dragging && !restarted) return;
+          if (restarted) {
+            if (P.dragging) endDrag();
+            P.sent = null;
             P.lock = q.lock;
             P.rot = q.rot;
-            if (restarted) tweens.add(300, (k) => ((P.x = lerp(from.x, q.x, k)), (P.y = lerp(from.y, q.y, k))), null, ease.inOutCubic);
-            else Object.assign(P, { x: q.x, y: q.y });
+            slideTo(P, q, 300, ease.inOutCubic);
+            return;
           }
+          // Ignore replies about older drops until the server has caught up with ours.
+          if (P.sent) {
+            if (q.x === P.sent.x && q.y === P.sent.y && q.rot === P.sent.rot) P.sent = null;
+            else return;
+          }
+          if (P.x !== q.x || P.y !== q.y || P.rot !== q.rot) Object.assign(P, { x: q.x, y: q.y, rot: q.rot, lock: q.lock });
         });
         sortLocked();
       },
       tick(dt) {
+        clock += dt * 1000;
         tweens.tick(dt);
         for (const P of pieces) {
           P.lift += (P.liftTo - P.lift) * (1 - Math.exp(-dt * 25));
           // Turn the short way round to the target angle.
-          let d = ((P.rot - P.rotVis) % 360 + 540) % 360 - 180;
+          const d = ((((P.rot - P.rotVis) % 360) + 540) % 360) - 180;
           P.rotVis += d * (1 - Math.exp(-dt * 18));
           if (Math.abs(d) < 0.2) P.rotVis = P.rot;
+          if (hover === P.i && !P.dragging && !P.lock && !view.solved) P.liftTo = 0.003;
+          else if (!P.dragging) P.liftTo = 0;
           place(P);
         }
       },
@@ -259,10 +440,15 @@ export default {
         const i = pieceAt(b);
         if (i < 0) return;
         const P = pieces[i];
+        if (P.slide) {
+          tweens.cancel(P.slide);
+          P.slide = null;
+        }
         toTop(i);
         P.dragging = true;
         P.liftTo = LIFT;
-        drag = { P, off: { x: P.x - b.x, y: P.y - b.y }, start: b, moved: 0 };
+        P.tilt = 0;
+        drag = { P, off: { x: P.x - b.x, y: P.y - b.y }, start: b, moved: 0, turned: false };
       },
       move(hit) {
         const b = boardAt(hit);
@@ -276,31 +462,52 @@ export default {
         P.x = b.x + off.x;
         P.y = b.y + off.y;
         clampCentre(P);
+        // Over its home and the right way up: it dips towards the slot.
+        P.liftTo = nearHome(P) && P.rot === 0 ? 0.004 : LIFT;
       },
       up() {
         if (!drag) return;
-        const { P, moved } = drag;
-        drag = null;
-        P.dragging = false;
-        P.liftTo = 0;
-        if (moved < 4 && view.rotate) turn(P);
+        const { P, moved, turned } = drag;
+        endDrag();
+        if (moved < 4 && !turned) {
+          if (!view.rotate) return; // a plain click on an upright tier does nothing
+          turn(P);
+        }
         drop(P);
+        // In the right place but turned: it rocks and won't sit.
+        if (view.rotate && P.rot !== 0 && nearHome(P)) {
+          tweens.add(260, (k) => (P.wob = Math.sin(k * Math.PI * 3) * 9 * (1 - k)), () => (P.wob = 0));
+        }
       },
       wheel(hit, ev) {
         if (!view.rotate || view.solved) return;
         const P = drag ? drag.P : pieces[pieceAt(boardAt(hit))];
-        if (!P) return;
+        if (!P || P.lock) return;
         ev.preventDefault?.();
-        turn(P);
-        if (!drag) drop(P);
+        if (clock < wheelUntil) return;
+        wheelAcc += ev.deltaY;
+        if (Math.abs(wheelAcc) < 60) return;
+        turn(P, Math.sign(wheelAcc));
+        wheelAcc = 0;
+        wheelUntil = clock + 140;
+        if (drag) drag.turned = true;
+        else drop(P);
       },
       busy() {
         return tweens.busy || !!drag;
       },
       flourish() {
-        const xs = pieces.map((P) => P.x + P.pc.cx);
-        const min = Math.min(...xs);
-        pieces.forEach((P, i) => flash(P, ((xs[i] - min) / 300) * 400));
+        hover = -1;
+        wholeMesh.visible = true;
+        tweens.add(300, (k) => {
+          wholeMat.opacity = k;
+          outlineMat.opacity = 1 - k;
+        }, null, ease.inOutQuad);
+        tweens.add(250, (k) => pieces.forEach((P) => (P.mat.opacity = 1 - k)), () => pieces.forEach((P) => (P.pivot.visible = false)), ease.linear, 100);
+        tweens.add(500, (k) => {
+          sheenMat.opacity = Math.sin(k * Math.PI);
+          sheenTex.offset.x = 0.6 - k * 1.2;
+        }, null, ease.inOutQuad, 350);
       },
       cursor() {
         if (drag) return 'grabbing';
