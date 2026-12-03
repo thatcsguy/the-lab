@@ -3,7 +3,7 @@
 //   &open=1              ...and start working on it
 //   ?solve=120&partial=60  fully solve 120 random stations and half-solve 60 more
 //   ?cam=overview        top-down view of the whole lab
-//   ?hud=0               hide the HUD and help box
+//   ?hud=0               no-op (there is no HUD any more); kept so old URLs work
 // From the console: lab.dev.goto('pat-004'), lab.dev.open('shd-010'),
 // lab.dev.solve(50, 20), lab.dev.reset(), lab.dev.overviewOn(true)
 import { STATIONS } from '/shared/lab-layout.js';
@@ -35,7 +35,6 @@ export function setupDev({ net, me, lab, params }) {
       lab.setOverview(on);
     },
     onWelcome() {
-      if (params.get('hud') === '0') document.body.classList.add('no-hud');
       if (dev.overview) lab.setOverview(true);
       const solve = Number(params.get('solve')) || 0;
       const partial = Number(params.get('partial')) || 0;

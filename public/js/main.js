@@ -4,10 +4,8 @@ import { buildStations } from './stations.js';
 import { createAvatar } from './avatar.js';
 import { Controls } from './controls.js';
 import { Net } from './net.js';
-import { PuzzleUI } from './puzzle-ui.js';
-import { Hud } from './hud.js';
+import { StationView } from './station-view.js';
 import { setupDev } from './dev.js';
-import { PUZZLES } from '/shared/puzzles/index.js';
 import {
   NET,
   ALARM_BUTTON,
@@ -24,8 +22,6 @@ import {
 
 const canvas = document.getElementById('game');
 const statusEl = document.getElementById('status');
-const rosterEl = document.getElementById('roster');
-const promptEl = document.getElementById('prompt');
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -50,7 +46,6 @@ const camBoxes = [
   ...FURNITURE.filter((f) => f.type === 'kiln').map((f) => ({ minX: f.x - 1.7, maxX: f.x + 1.7, minZ: f.z - 1.7, maxZ: f.z + 1.7, minY: 3.0, h: ROOM.height })),
 ];
 const controls = new Controls(canvas);
-const hud = new Hud();
 
 // ---- State ----------------------------------------------------------------
 
@@ -67,7 +62,11 @@ let world = {};
 let walkTo = null; // { x, z, yaw } while auto-walking to a station
 let camMode = { k: 0, target: 0, lift: 0 }; // 0 = follow camera, 1 = station close-up
 
-const ui = new PuzzleUI({
+const ui = new StationView({
+  scene: lab.scene,
+  camera,
+  canvas,
+  stations,
   send: (m) => me.station != null && net.send({ t: 'event', kind: 'puz.move', data: { s: me.station, m } }),
   onClose: (reason) => leaveStation(reason),
 });
@@ -76,10 +75,11 @@ const ui = new PuzzleUI({
 
 const net = new Net({
   open() {
-    statusEl.textContent = 'Connected';
+    statusEl.hidden = true;
   },
   close() {
     statusEl.textContent = 'Disconnected. Refresh to rejoin.';
+    statusEl.hidden = false;
   },
   welcome(msg) {
     if (msg.stations && msg.stations.hash !== BUILT.hash) {
@@ -158,11 +158,8 @@ const net = new Net({
   puz(msg) {
     const st = STATIONS[msg.s];
     if (!st) return;
+    // Refusals (busy, too far, already clean) are silent: nothing happens.
     if (msg.err && !msg.view) {
-      flashPrompt(
-        { busy: 'Someone else is working here', far: 'Get a little closer', solved: 'Already clean ✓', idle: 'You stepped away' }[msg.err] ??
-          msg.err,
-      );
       if (me.station === msg.s) ui.close('server');
       return;
     }
@@ -181,27 +178,12 @@ const net = new Net({
       avatarOf(msg.by)?.showEmote(msg.data.emote, performance.now());
     } else if (msg.kind === 'puz.solved') {
       avatarOf(msg.by)?.showEmote('cheer', performance.now());
-      const st = STATIONS[msg.data.s];
-      if (st) {
-        const label = `${PUZZLES[st.type].name} #${st.id.split('-')[1]}`;
-        hud.feed(msg.by === me.id ? `You cleaned ${label}` : `${nameOf(msg.by)} cleaned ${label}`, colorOf(msg.by));
-      }
-      if (msg.by === me.id) {
-        // The solver sees the burst once their panel has closed.
-        pendingBurst = msg.data.s;
-        setTimeout(firePendingBurst, 2700);
-      } else stations.celebrate(msg.data.s);
+      // Your own station sparkles when its close-up ends (StationView does it).
+      if (msg.by !== me.id) stations.celebrate(msg.data.s);
     }
   },
 });
 net.connect(myName);
-
-let pendingBurst = null;
-function firePendingBurst() {
-  if (pendingBurst == null) return;
-  stations.celebrate(pendingBurst);
-  pendingBurst = null;
-}
 
 function avatarOf(id) {
   return id === me.id ? me.avatar : remotes.get(id)?.avatar;
@@ -230,20 +212,9 @@ function colorOf(id) {
   return id === me.id ? me.color : remotes.get(id)?.info.color;
 }
 
-function nameOf(id) {
-  return id === me.id ? 'You' : (remotes.get(id)?.info.name ?? 'Someone');
-}
-
+// The crew count lives on the break-room scoreboard.
 function updateRoster() {
-  const names = [me.name ? `${me.name} (you)` : null, ...[...remotes.values()].map((r) => r.info.name)].filter(Boolean);
-  statusEl.textContent = `Connected · ${names.length} in the lab`;
-  rosterEl.replaceChildren(
-    ...names.map((n) => {
-      const s = document.createElement('span');
-      s.textContent = n;
-      return s;
-    }),
-  );
+  refreshProgress();
 }
 
 // Overall and per-zone progress for the HUD, signs, grime and lighting.
@@ -260,9 +231,8 @@ function refreshProgress() {
     sum += step / 10;
   }
   for (const z of Object.values(zones)) z.frac /= Math.max(1, z.count);
-  const p = { total: sum / STATIONS.length, zones };
+  const p = { total: sum / STATIONS.length, zones, crew: (me.id != null ? 1 : 0) + remotes.size };
   lab.setProgress(p);
-  hud.set(p);
 }
 
 // Send own pose at NET.sendHz, only when it changed (plus a 1s keepalive).
@@ -303,6 +273,9 @@ function enterStation(st, msg) {
   walkTo = { ...st.stand };
   camMode.target = 1;
   ui.open(st, msg);
+  try {
+    localStorage.setItem('lab.fSeen', String(fSeen = fSeen + 1));
+  } catch {}
 }
 
 function leaveStation(reason) {
@@ -312,54 +285,34 @@ function leaveStation(reason) {
   walkTo = null;
   controls.camYaw = me.yaw;
   if (reason === 'solved') {
-    setTimeout(firePendingBurst, 150);
     // Hold the close-up for a beat so you see the station come clean.
-    camMode.holdUntil = performance.now() + 1300;
     setTimeout(() => {
       if (me.station == null) {
         camMode.target = 0;
         controls.enabled = true;
       }
-    }, 1300);
+    }, 600);
   } else {
     camMode.target = 0;
     controls.enabled = true;
   }
 }
 
-let promptFlash = null;
-function flashPrompt(text) {
-  promptFlash = { text, until: performance.now() + 1600 };
-}
-
-function updatePrompt(near) {
-  if (ui.isOpen) {
-    promptEl.hidden = true;
-    return;
+// The wordless F keycap: over a station you can work on (until you've done it
+// a few times), or over the big red button.
+let fSeen = 0;
+try {
+  fSeen = Number(localStorage.getItem('lab.fSeen')) || 0;
+} catch {}
+const cuePos = new THREE.Vector3();
+const CUE_TOP = { decanting: 1.6, patchpanel: 2.0, shards: 1.2 };
+function updateCue(near, nearButton) {
+  if (ui.isOpen || camMode.k > 0.05) return stations.setCue(null);
+  if (near && fSeen < 3 && stations.steps[near.idx] < 10 && !stations.occ[near.idx]) {
+    return stations.setCue(cuePos.set(near.x, CUE_TOP[near.type] ?? 1.5, near.z));
   }
-  if (promptFlash && performance.now() < promptFlash.until) {
-    promptEl.hidden = false;
-    promptEl.textContent = promptFlash.text;
-    return;
-  }
-  const nearButton = Math.hypot(me.x - ALARM_BUTTON.x, me.z - ALARM_BUTTON.z) < ALARM_BUTTON.reach;
-  if (near) {
-    const step = stations.steps[near.idx];
-    const occ = stations.occ[near.idx];
-    const puz = PUZZLES[near.type];
-    const tier = puz.TIERS[near.tier]?.label ?? near.tier;
-    promptEl.hidden = false;
-    promptEl.classList.toggle('clean', step >= 10);
-    if (step >= 10) promptEl.innerHTML = `${puz.name} <b>#${near.id.split('-')[1]}</b> · already clean ✓`;
-    else if (occ && occ !== me.id) promptEl.textContent = `${nameOf(occ)} is working on this one`;
-    else promptEl.innerHTML = `<kbd>F</kbd> ${puz.name} <b>#${near.id.split('-')[1]}</b> · ${tier}${step ? ` · ${step * 10}% done` : ''}`;
-  } else if (nearButton) {
-    promptEl.hidden = false;
-    promptEl.classList.remove('clean');
-    promptEl.innerHTML = 'Press <kbd>F</kbd> to hit the big red button';
-  } else {
-    promptEl.hidden = true;
-  }
+  if (nearButton) return stations.setCue(cuePos.set(ALARM_BUTTON.x, 1.6, ALARM_BUTTON.z));
+  stations.setCue(null);
 }
 
 // ---- Interpolation ----------------------------------------------------------
@@ -386,8 +339,6 @@ const raycaster = new THREE.Raycaster();
 const camTarget = new THREE.Vector3();
 const camDir = new THREE.Vector3();
 const followPos = new THREE.Vector3();
-const stationPos = new THREE.Vector3();
-const stationLook = new THREE.Vector3();
 const lookAt = new THREE.Vector3();
 
 // Distance along a ray to the first tall furniture box (slab test), or Infinity.
@@ -484,28 +435,25 @@ function updateCamera(dt) {
   const e = k.k * k.k * (3 - 2 * k.k);
   let pos = followPos;
   lookAt.copy(camTarget);
-  const st = me.station != null ? STATIONS[me.station] : k.last;
-  if (st && e > 0.001) {
-    k.last = st;
-    // Over the right shoulder, so your own janitor doesn't block the view.
-    const back = 1.5;
-    const side = 0.85;
-    stationPos.set(
-      st.stand.x + Math.sin(st.ry) * back + Math.cos(st.ry) * side,
-      2.75,
-      st.stand.z + Math.cos(st.ry) * back - Math.sin(st.ry) * side,
-    );
-    stationLook.set(st.x, st.y + 0.25, st.z);
-    pos = followPos.clone().lerp(stationPos, e);
-    lookAt.lerp(stationLook, e);
+  const pose = e > 0.001 ? ui.pose() : null;
+  if (pose) {
+    pos = followPos.clone().lerp(pose.pos, e);
+    lookAt.lerp(pose.look, e);
+  }
+  const fov = 62 + (40 - 62) * (pose ? e : 0);
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
   }
   // Whatever blend we ended on, never leave the camera inside a prop: walk it
   // back toward the player's head until it's clear.
-  pos = clearCamera(camTarget, pos);
+  // The authored station close-ups are known to be clear.
+  if (e < 0.5) pos = clearCamera(camTarget, pos);
   camera.position.copy(pos);
   camera.lookAt(lookAt);
-  // Fade own avatar when the camera is very close.
-  if (me.avatar) me.avatar.root.visible = camera.position.distanceTo(camTarget) > 0.8 || e > 0.5;
+  // In a close-up you are looking through your own eyes; otherwise hide the
+  // avatar only when the camera is right on it.
+  if (me.avatar) me.avatar.root.visible = e < 0.5 && camera.position.distanceTo(camTarget) > 0.8;
 }
 
 // ---- Animation input ----------------------------------------------------------
@@ -531,7 +479,8 @@ function motionFor(m, prev, pose, dt, working) {
 // ---- Main loop --------------------------------------------------------------
 
 const clock = new THREE.Clock();
-const dev = setupDev({ net, me, ui, lab, stations, params, hud, controls });
+const dev = setupDev({ net, me, lab, params });
+const EXIT_KEYS = new Set(['KeyF', 'Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -560,17 +509,17 @@ function frame() {
     me.avatar.animate(dt, motionFor(me.motion, prev, me, dt, me.station != null && !walkTo), now);
 
     const near = me.station == null ? nearestStation() : null;
-    updatePrompt(near);
     const nearButton = Math.hypot(me.x - ALARM_BUTTON.x, me.z - ALARM_BUTTON.z) < ALARM_BUTTON.reach;
+    updateCue(near, nearButton);
     for (const code of controls.takePressed()) {
       if (ui.isOpen) {
-        if (code === 'KeyF' || code === 'Escape') ui.close(ui.closing ? 'solved' : 'user');
+        // Step away: Esc, F, or just start walking.
+        if (EXIT_KEYS.has(code)) ui.close('user');
         continue;
       }
       if (code === 'KeyF') {
         if (near && stations.steps[near.idx] < 10) net.send({ t: 'event', kind: 'puz.claim', data: { s: near.idx } });
-        else if (near) flashPrompt('Already clean ✓');
-        else if (nearButton) net.send({ t: 'event', kind: 'alarm.toggle' });
+        else if (!near && nearButton) net.send({ t: 'event', kind: 'alarm.toggle' });
       }
       if (code === 'Digit1') net.send({ t: 'event', kind: 'emote', data: { emote: 'wave' } });
       if (code === 'Digit2') net.send({ t: 'event', kind: 'emote', data: { emote: 'cheer' } });
@@ -588,10 +537,10 @@ function frame() {
     r.last = { x: s.x, z: s.z };
   }
 
+  ui.tick(dt, now);
   lab.update(t, dt, camera.position);
   updateCamera(dt);
-  // Keep the beacon of the station you're working at (or just cleaned) visible.
-  stations.update(t, camera.position, camMode.k > 0.02 ? camMode.last?.idx : -1);
+  stations.update(t, camera.position, -1);
   renderer.render(lab.scene, camera);
   requestAnimationFrame(frame);
 }

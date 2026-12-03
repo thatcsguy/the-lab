@@ -36,9 +36,17 @@ function pour(v, a, b) {
   return moved;
 }
 
+// The same rule on a client view (colour arrays; tops are never hidden).
+export function canPourView(vials, cap, a, b) {
+  const A = vials[a];
+  const B = vials[b];
+  if (!A || !B || a === b || !A.length || B.length >= cap) return false;
+  return B.length === 0 || B[B.length - 1] === A[A.length - 1];
+}
+
 // Depth-first solver used to make sure generated racks are solvable.
 // Returns the list of [from, to] pours, or null.
-function solvePath(v0, limit) {
+export function solvePath(v0, limit) {
   const seen = new Set();
   let nodes = 0;
   const path = [];

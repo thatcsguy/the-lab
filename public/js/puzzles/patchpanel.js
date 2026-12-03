@@ -1,8 +1,45 @@
-// Patch Panel panel. Plugs sit in fixed holes; click two plugs to swap them.
-// Solved when no cables cross. Swaps are applied instantly on screen and
-// confirmed by the server.
-import { S } from './svg.js';
+// Patch Panel, in the world. Plugs sit in sockets on the cabinet's pegboard,
+// joined by taut cables. Click a plug to pull it out, click another to swap
+// them. Crossing cables burn red and spark; the board is clean when none cross.
+// Swaps show at once and are confirmed by the server.
+import * as THREE from 'three';
 import { crossings } from '/shared/puzzles/patchpanel.js';
+import { patchCabinetKit } from '../props.js';
+import { Tweens, ease, lerp, solid, inked, toon, stretch, unitCylinder } from './kit3d.js';
+
+const SCALE = 1 / 900; // metres per board unit
+const FACE_Z = 0.297; // 2 mm proud of the pegboard
+const PLUG_LEN = 0.035;
+const PULL = 0.05;
+const HIT_R = 40; // board units (~4.5 cm)
+const OK = new THREE.Color('#d8d2c0');
+const BAD = new THREE.Color('#ff4d5e');
+const GOOD = new THREE.Color('#5fd35f');
+
+let cabinetGeo = null;
+
+let sparkTex = null;
+function sparkTexture() {
+  if (sparkTex) return sparkTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 30);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.3, 'rgba(255,220,120,0.8)');
+  grd.addColorStop(1, 'rgba(255,120,60,0)');
+  g.fillStyle = grd;
+  g.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const r = i % 2 ? 9 : 31;
+    g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+  }
+  g.fill();
+  sparkTex = new THREE.CanvasTexture(c);
+  sparkTex.colorSpace = THREE.SRGBColorSpace;
+  return sparkTex;
+}
 
 function intersection(a, b, c, d) {
   const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
@@ -12,162 +49,250 @@ function intersection(a, b, c, d) {
 }
 
 export default {
-  mount(el, api) {
-    const svg = S('svg', { class: 'pz-svg patch' });
-    el.append(svg);
-    let view = null;
-    let at = null; // local plug -> hole
+  mount({ group, view: v0, send }) {
+    let view = v0;
+    let at = v0.at.slice();
+    let pending = 0;
     let sel = -1;
-    let anim = null; // { a, b, from: {a:{x,y}, b:{x,y}}, t0 }
-    let raf = 0;
-    let pending = 0; // swaps sent but not yet confirmed
     let hover = -1;
-    let lastCount = null;
-    const plugPos = []; // rendered positions
+    let anim = null; // { moves: [{ p, from, sign }], t0, dur }
+    let shownBad = new Set(crossings(view.holes, view.edges, at).bad);
+    let wave = null; // solved flourish start time
+    const tweens = new Tweens();
+    let clock = 0; // ms, advanced by tick (so dev slow motion works)
+    const toLocal = (b, z = FACE_Z) => new THREE.Vector3((b.x - 360) * SCALE, 1.2 + (230 - b.y) * SCALE, z);
 
-    api.hint('Click a plug, then another, to swap them. Untangle the panel so no two cables cross.');
+    if (!cabinetGeo) {
+      cabinetGeo = patchCabinetKit().build();
+      cabinetGeo.userData.shared = true;
+    }
+    group.add(solid(cabinetGeo));
 
-    const gBoard = S('g');
-    const gCables = S('g');
-    const gSparks = S('g');
-    const gPlugs = S('g');
-    svg.append(gBoard, gCables, gSparks, gPlugs);
+    // Sockets.
+    const socketGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.008, 18).rotateX(Math.PI / 2);
+    const ringGeo = new THREE.TorusGeometry(0.027, 0.004, 6, 20);
+    const socketMat = toon('#2a211a');
+    const ringMat = toon('#8d99a6');
+    for (const h of view.holes) {
+      const s = new THREE.Mesh(socketGeo, socketMat);
+      s.position.copy(toLocal(h, FACE_Z - 0.002));
+      const r = new THREE.Mesh(ringGeo, ringMat);
+      r.position.copy(toLocal(h, FACE_Z + 0.002));
+      group.add(s, r);
+    }
 
-    function drawBoard() {
-      const { w, h } = view.board;
-      svg.setAttribute('viewBox', `-10 -10 ${w + 20} ${h + 20}`);
-      gBoard.replaceChildren(S('rect', { x: -6, y: -6, width: w + 12, height: h + 12, rx: 18, fill: '#22302b', stroke: '#16211d', 'stroke-width': 6 }));
-      const dots = S('g', { fill: '#33463f' });
-      for (let x = 30; x < w; x += 30) for (let y = 30; y < h; y += 30) dots.append(S('circle', { cx: x, cy: y, r: 3 }));
-      gBoard.append(dots);
-      for (const hole of view.holes) {
-        gBoard.append(S('circle', { cx: hole.x, cy: hole.y, r: 24, fill: '#141d1a', stroke: '#8d99a6', 'stroke-width': 3 }));
-      }
+    // Plugs.
+    const bodyGeo = new THREE.CylinderGeometry(0.021, 0.021, PLUG_LEN, 16).rotateX(Math.PI / 2).translate(0, 0, PLUG_LEN / 2);
+    const dotGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.002, 12).rotateX(Math.PI / 2);
+    const dotMat = toon('#16211d');
+    const plugs = at.map(() => {
+      const g = new THREE.Group();
+      const mat = toon('#f4efe2');
+      const body = inked(new THREE.Mesh(bodyGeo, mat));
+      const dot = new THREE.Mesh(dotGeo, dotMat);
+      dot.position.z = PLUG_LEN + 0.001;
+      g.add(body, dot);
+      group.add(g);
+      return { g, mat, pos: { x: 0, y: 0 }, out: 0, outTo: 0 };
+    });
+
+    // Cables.
+    const cables = view.edges.map((e, i) => {
+      const mat = new THREE.MeshBasicMaterial({ color: OK.clone(), transparent: true });
+      const m = new THREE.Mesh(unitCylinder, mat);
+      group.add(m);
+      return { m, mat, z: PLUG_LEN + 0.003 + (i % 3) * 0.006 };
+    });
+
+    // Sparks at crossings.
+    const sparkMat = new THREE.SpriteMaterial({ map: sparkTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    sparkMat.userData.shared = true; // disposed in destroy(), keeping the cached texture
+    const sparks = [];
+    const sparkGroup = new THREE.Group();
+    group.add(sparkGroup);
+
+    // Status lamp, bottom left of the pegboard.
+    const lamp = inked(new THREE.Mesh(new THREE.SphereGeometry(0.016, 14, 10), new THREE.MeshBasicMaterial({ color: BAD.clone() })));
+    lamp.position.set(-0.34, 0.885, FACE_Z + 0.01);
+    group.add(lamp);
+
+    function targetPos(p) {
+      return view.holes[at[p]];
     }
 
     function positions(now) {
-      for (let p = 0; p < at.length; p++) plugPos[p] = { ...view.holes[at[p]] };
-      if (anim) {
-        const k = Math.min(1, (now - anim.t0) / 200);
-        const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-        for (const [p, from, sign] of [
-          [anim.a, anim.fromA, 1],
-          [anim.b, anim.fromB, -1],
-        ]) {
-          const to = view.holes[at[p]];
-          const dx = to.x - from.x;
-          const dy = to.y - from.y;
-          const len = Math.hypot(dx, dy) || 1;
-          const arc = Math.sin(e * Math.PI) * Math.min(60, len * 0.25) * sign;
-          plugPos[p] = { x: from.x + dx * e + (-dy / len) * arc, y: from.y + dy * e + (dx / len) * arc };
-        }
-        if (k >= 1) anim = null;
+      for (let p = 0; p < at.length; p++) plugs[p].pos = { ...targetPos(p) };
+      if (!anim) return;
+      const k = Math.min(1, (now - anim.t0) / anim.dur);
+      const e = ease.inOutQuad(k);
+      for (const { p, from, sign } of anim.moves) {
+        const to = targetPos(p);
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const arc = Math.sin(e * Math.PI) * Math.min(60, len * 0.25) * sign;
+        plugs[p].pos = { x: from.x + dx * e + (-dy / len) * arc, y: from.y + dy * e + (dx / len) * arc };
+        plugs[p].bulge = Math.sin(e * Math.PI) * 0.06;
+      }
+      if (k >= 1) {
+        for (const { p } of anim.moves) plugs[p].bulge = 0;
+        anim = null;
+        shownBad = new Set(crossings(view.holes, view.edges, at).bad);
       }
     }
 
-    function draw(now = performance.now()) {
-      positions(now);
-      const { n, bad } = crossings(view.holes, view.edges, at);
-      const badSet = new Set(bad);
-      gCables.replaceChildren();
-      // Hovering or holding a plug spotlights its own cables.
-      const focus = sel >= 0 ? sel : hover;
-      const ordered = view.edges.map((e, i) => i).sort((i, j) => (focus >= 0 ? view.edges[i].includes(focus) - view.edges[j].includes(focus) : 0));
-      for (const i of ordered) {
-        const [a, b] = view.edges[i];
-        const A = plugPos[a];
-        const B = plugPos[b];
-        const crossing = badSet.has(i) && !anim;
-        const dim = focus >= 0 && a !== focus && b !== focus;
-        const lit = focus >= 0 && !dim;
-        const g = S('g', { class: `cable-g${dim ? ' dim' : ''}${lit ? ' lit' : ''}` });
-        g.append(S('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y, class: 'cable-ink' }));
-        g.append(S('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y, class: crossing ? 'cable bad' : 'cable ok' }));
-        gCables.append(g);
-      }
-      gSparks.replaceChildren();
-      if (!anim) {
-        for (let i = 0; i < view.edges.length; i++) {
-          if (!badSet.has(i)) continue;
-          for (let j = i + 1; j < view.edges.length; j++) {
-            if (!badSet.has(j)) continue;
-            const [a, b] = view.edges[i];
-            const [c, d] = view.edges[j];
-            if (a === c || a === d || b === c || b === d) continue;
-            const { n: one } = crossings(view.holes, [view.edges[i], view.edges[j]], at);
-            if (!one) continue;
-            const p = intersection(plugPos[a], plugPos[b], plugPos[c], plugPos[d]);
-            if (p) {
-              // With a plug in focus, only its crossings spark; the rest shrink to dots
-              // so the cables you're working on stay readable.
-              const mine = focus >= 0 && (a === focus || b === focus || c === focus || d === focus);
-              const shape = focus >= 0 && !mine ? S('circle', { class: 'spark-dot', r: 4 }) : S('path', { class: mine ? 'spark live' : 'spark', d: 'M0 -11 L3 -3 L11 0 L3 3 L0 11 L-3 3 L-11 0 L-3 -3 Z' });
-              gSparks.append(S('g', { transform: `translate(${p.x} ${p.y})` }, shape));
-            }
-          }
+    function animate(moves, dur = 220) {
+      anim = { moves, t0: clock, dur };
+    }
+
+    function plugAt(hit) {
+      const pt = hit.local.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -(FACE_Z + PLUG_LEN)), new THREE.Vector3());
+      if (!pt) return -1;
+      const bx = pt.x / SCALE + 360;
+      const by = 230 - (pt.y - 1.2) / SCALE;
+      let best = -1;
+      let bd = HIT_R;
+      plugs.forEach((P, i) => {
+        const d = Math.hypot(P.pos.x - bx, P.pos.y - by);
+        if (d < bd) {
+          bd = d;
+          best = i;
         }
-      }
-      gPlugs.replaceChildren();
-      plugPos.forEach((p, i) => {
-        const g = S('g', { class: 'plug' + (sel === i ? ' sel' : '') + (hover === i ? ' hover' : ''), transform: `translate(${p.x} ${p.y})` });
-        g.append(S('circle', { r: 30, fill: 'transparent' }));
-        g.append(S('circle', { r: 19, cy: 4, fill: '#00000055' }));
-        g.append(S('circle', { r: 19, class: 'cap' }));
-        g.append(S('circle', { r: 8, fill: '#16211d', opacity: 0.85 }));
-        g.append(S('circle', { r: 4, cx: -7, cy: -7, fill: '#ffffffaa' }));
-        g.addEventListener('pointerdown', (e) => {
-          e.preventDefault();
-          click(i);
-        });
-        g.addEventListener('pointerenter', () => {
-          if (hover === i) return;
-          hover = i;
-          if (!anim) draw();
-        });
-        g.addEventListener('pointerleave', () => {
-          if (hover !== i) return;
-          hover = -1;
-          if (!anim) draw();
-        });
-        gPlugs.append(g);
       });
-      if (!view.solved) api.info(n === 0 ? 'Untangled!' : `${n} crossing${n === 1 ? '' : 's'} left · swaps ${view.moves}`);
-      else api.info('Untangled!');
-      if (!anim && lastCount !== null && n < lastCount) api.pulse();
-      if (!anim) lastCount = n;
-      api.canRestart(!view.solved && view.moves > 0);
-      if (anim) raf = requestAnimationFrame(draw);
+      return best;
+    }
+
+    function setSel(i) {
+      if (sel >= 0) plugs[sel].outTo = 0;
+      sel = i;
+      if (i >= 0) plugs[i].outTo = PULL;
     }
 
     function click(i) {
-      if (!view || view.solved || anim) return;
-      if (sel < 0) sel = i;
-      else if (sel === i) sel = -1;
-      else {
-        const a = sel;
-        const b = i;
-        sel = -1;
-        anim = { a, b, fromA: { ...view.holes[at[a]] }, fromB: { ...view.holes[at[b]] }, t0: performance.now() };
-        [at[a], at[b]] = [at[b], at[a]];
-        pending++;
-        api.send({ op: 'swap', a, b });
+      if (view.solved || anim) return;
+      if (i < 0 || sel === i) return setSel(-1);
+      if (sel < 0) return setSel(i);
+      const a = sel;
+      const b = i;
+      setSel(-1);
+      animate([
+        { p: a, from: { ...view.holes[at[a]] }, sign: 1 },
+        { p: b, from: { ...view.holes[at[b]] }, sign: -1 },
+      ]);
+      [at[a], at[b]] = [at[b], at[a]];
+      pending++;
+      send({ op: 'swap', a, b });
+    }
+
+    function draw(now) {
+      positions(now);
+      const focus = sel >= 0 ? sel : hover;
+      const solved = view.solved;
+      plugs.forEach((P, i) => {
+        const L = toLocal(P.pos);
+        P.g.position.set(L.x, L.y, FACE_Z + P.out + (P.bulge ?? 0));
+        P.mat.color.set(i === sel ? '#ffd23f' : i === hover && !solved ? '#fff8e6' : '#f4efe2');
+      });
+      cables.forEach((C, i) => {
+        const [a, b] = view.edges[i];
+        const A = plugs[a].g.position.clone();
+        const B = plugs[b].g.position.clone();
+        A.z += C.z;
+        B.z += C.z;
+        stretch(C.m, A, B, 0.006);
+        const mine = focus < 0 || a === focus || b === focus;
+        let col = shownBad.has(i) ? BAD : OK;
+        if (wave != null) {
+          const mid = (plugs[a].pos.x + plugs[b].pos.x) / 2;
+          if (now - wave > (mid / 720) * 400) col = GOOD;
+        } else if (solved) col = GOOD;
+        C.mat.color.copy(col);
+        C.mat.opacity = mine || solved ? 1 : 0.35;
+        C.m.renderOrder = mine ? 1 : 0;
+      });
+      // Sparks: one per crossing, live ones flicker.
+      let used = 0;
+      if (!anim && !solved) {
+        const E = view.edges;
+        for (let i = 0; i < E.length; i++) {
+          if (!shownBad.has(i)) continue;
+          for (let j = i + 1; j < E.length; j++) {
+            if (!shownBad.has(j)) continue;
+            const [a, b] = E[i];
+            const [c, d] = E[j];
+            if (a === c || a === d || b === c || b === d) continue;
+            if (!crossings(view.holes, [E[i], E[j]], at).n) continue;
+            const p = intersection(plugs[a].pos, plugs[b].pos, plugs[c].pos, plugs[d].pos);
+            if (!p) continue;
+            let s = sparks[used];
+            if (!s) {
+              s = new THREE.Sprite(sparkMat);
+              sparks.push(s);
+              sparkGroup.add(s);
+            }
+            used++;
+            s.visible = true;
+            const mine = focus >= 0 && (a === focus || b === focus || c === focus || d === focus);
+            const quiet = focus >= 0 && !mine;
+            s.position.copy(toLocal(p, FACE_Z + PLUG_LEN + 0.02));
+            const flick = 0.75 + 0.25 * Math.sin(now / 40 + i * 7 + j * 3);
+            s.scale.setScalar(quiet ? 0.018 : 0.045 * flick * (mine ? 1.25 : 1));
+            s.material.rotation = now / 300 + i;
+          }
+        }
       }
-      draw();
+      for (let k = used; k < sparks.length; k++) sparks[k].visible = false;
+      const n = crossings(view.holes, view.edges, at).n;
+      lamp.material.color.copy(solved || !n ? GOOD : BAD);
     }
 
     return {
+      frame() {
+        return { target: [0, 1.18, 0.29], elev: (3 * Math.PI) / 180, w: 0.92, h: 0.7, lever: [0.34, 0.87, FACE_Z], leverRot: [Math.PI / 2, 0, 0] };
+      },
       update(v, msg) {
-        const first = !view;
+        const restarted = v.restarts > view.restarts;
         view = v;
         if (msg.ack !== undefined || msg.err) pending = Math.max(0, pending - 1);
-        // The server is the authority; adopt its arrangement once it has
-        // caught up with every swap we sent.
-        if (first || msg.err || pending === 0) at = v.at.slice();
-        if (first) drawBoard();
-        draw();
+        if (restarted || msg.err || pending === 0) {
+          const changed = v.at.some((h, p) => h !== at[p]);
+          if (changed) {
+            const moves = v.at.map((h, p) => ({ p, from: { ...plugs[p].pos }, sign: p % 2 ? 1 : -1 })).filter(({ p }) => v.at[p] !== at[p]);
+            at = v.at.slice();
+            animate(moves, 300);
+          }
+          if (restarted) setSel(-1);
+        }
+        if (!anim) shownBad = new Set(crossings(view.holes, view.edges, at).bad);
+      },
+      tick(dt) {
+        clock += dt * 1000;
+        const now = clock;
+        tweens.tick(dt);
+        for (const P of plugs) P.out += (P.outTo - P.out) * (1 - Math.exp(-dt * 20));
+        draw(now);
+      },
+      down(hit) {
+        click(plugAt(hit));
+      },
+      move(hit) {
+        hover = plugAt(hit);
+      },
+      up() {},
+      busy() {
+        return !!anim || plugs.some((P) => Math.abs(P.out - P.outTo) > 0.002);
+      },
+      flourish() {
+        setSel(-1);
+        hover = -1;
+        wave = clock;
+      },
+      cursor() {
+        if (view.solved || hover < 0) return 'default';
+        return 'pointer';
       },
       destroy() {
-        cancelAnimationFrame(raf);
+        sparkMat.dispose();
       },
     };
   },

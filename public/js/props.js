@@ -79,9 +79,10 @@ function decanting() {
   return { base: base.build(), mess: [messA.build(), messB.build(), mixed.build()], clean: sorted.build() };
 }
 
-function patchpanel() {
+// The cabinet body without its fixed sockets; also used by the live station.
+export function patchCabinetKit() {
   const H = 1.8;
-  const base = new Kit()
+  return new Kit()
     .box(0.96, H - 0.08, 0.56, '#4b5b70', { y: 0.08 })
     .box(0.9, 0.08, 0.5, STEEL_DARK, { y: 0 })
     .box(0.98, 0.04, 0.58, '#5d6f86', { y: H - 0.04 })
@@ -95,6 +96,10 @@ function patchpanel() {
     // side vents
     .box(0.01, 0.3, 0.3, STEEL_DARK, { x: 0.485, y: 1.2 })
     .box(0.01, 0.3, 0.3, STEEL_DARK, { x: -0.485, y: 1.2 });
+}
+
+function patchpanel() {
+  const base = patchCabinetKit();
   // Sockets on the pegboard.
   for (let i = 0; i < 4; i++) for (let j = 0; j < 5; j++) base.cyl(0.022, 0.022, 0.02, '#3a2f24', { x: -0.3 + i * 0.2, y: 0.68 + j * 0.2, z: 0.3, rx: Math.PI / 2, center: true }, 8);
 
