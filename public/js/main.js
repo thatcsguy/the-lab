@@ -3,7 +3,7 @@ import { buildLab } from './scene.js';
 import { createAvatar } from './avatar.js';
 import { Controls } from './controls.js';
 import { Net } from './net.js';
-import { NET, ALARM_BUTTON, colliders, wrapAngle } from '/shared/lab-layout.js';
+import { NET, ALARM_BUTTON, colliders, groundHeight, wrapAngle } from '/shared/lab-layout.js';
 
 const canvas = document.getElementById('game');
 const statusEl = document.getElementById('status');
@@ -186,6 +186,25 @@ function updateCamera() {
   if (me.avatar) me.avatar.root.visible = d > 0.8;
 }
 
+// ---- Animation input ----------------------------------------------------------
+
+// Derives animation state from how a pose changed this frame. Works the same
+// for the local player and interpolated remote players. `m` keeps a smoothed speed.
+function motionFor(m, prev, pose, dt) {
+  const vx = dt > 0 ? (pose.x - prev.x) / dt : 0;
+  const vz = dt > 0 ? (pose.z - prev.z) / dt : 0;
+  m.speed += (Math.hypot(vx, vz) - m.speed) * Math.min(1, dt * 12);
+  const forward = -Math.sin(pose.yaw) * vx - Math.cos(pose.yaw) * vz;
+  const ground = groundHeight(pose.x, pose.z, pose.y + 0.05, boxes);
+  const groundOffset = Math.max(0, pose.y - ground);
+  return {
+    speed: m.speed,
+    backwards: forward < -0.3 * Math.hypot(vx, vz),
+    airborne: groundOffset > 0.08,
+    groundOffset,
+  };
+}
+
 // ---- Main loop --------------------------------------------------------------
 
 const clock = new THREE.Clock();
@@ -196,10 +215,12 @@ function frame() {
   const now = performance.now();
 
   if (me.avatar) {
-    const speed = controls.update(me, dt, boxes);
+    const prev = { x: me.x, z: me.z };
+    controls.update(me, dt, boxes);
     me.avatar.root.position.set(me.x, me.y, me.z);
     me.avatar.root.rotation.y = me.yaw;
-    me.avatar.animate(dt, speed, now);
+    me.motion ??= { speed: 0 };
+    me.avatar.animate(dt, motionFor(me.motion, prev, me, dt), now);
 
     const nearButton = Math.hypot(me.x - ALARM_BUTTON.x, me.z - ALARM_BUTTON.z) < ALARM_BUTTON.reach;
     promptEl.hidden = !nearButton;
@@ -216,9 +237,9 @@ function frame() {
     const s = sampleRemote(r, renderTime);
     r.avatar.root.position.set(s.x, s.y, s.z);
     r.avatar.root.rotation.y = s.yaw;
-    const moved = Math.hypot(s.x - r.last.x, s.z - r.last.z);
+    r.motion ??= { speed: 0 };
+    r.avatar.animate(dt, motionFor(r.motion, r.last, s, dt), now);
     r.last = { x: s.x, z: s.z };
-    r.avatar.animate(dt, dt > 0 ? moved / dt : 0, now);
   }
 
   lab.update(t, dt);
