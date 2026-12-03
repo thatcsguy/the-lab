@@ -22,6 +22,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const HERO_AT = [0.33, -0.1, -0.56];
+const TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const TILT_BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.14);
 
 // Places the books you carry in camera space: the chosen one held up, the
@@ -34,7 +35,7 @@ function placeHands(camera, books, stack, sel, layout) {
   pile.forEach((b) => {
     const B = BOOKS[b];
     _v.set(layout.pile[0], layout.pile[1] - y - B.t / 2, layout.pile[2]).applyQuaternion(camQ).add(camera.position);
-    _q.copy(camQ).multiply(LIE);
+    _q.copy(camQ).multiply(TURN).multiply(LIE); // cover the right way up to you
     books.setOverride(b, _v, _q, false);
     y += B.t + 0.003;
   });
@@ -191,7 +192,8 @@ export class ShelfView extends HandsBase {
     if (next && (next.kind === 'pull' || next.kind === 'locked')) {
       // Ease the book out of the shelf for a better look.
       const P = this.books.slotWorld(this.c, next.s, next.b);
-      P.pos.add(_v.set(0, 0.012, next.kind === 'locked' ? 0.025 : 0.07).applyQuaternion(this.Q));
+      P.pos.add(_v.set(0, 0.012, next.kind === 'locked' ? 0.05 : 0.07).applyQuaternion(this.Q));
+      P.quat.premultiply(_q.setFromAxisAngle(UP, next.kind === 'locked' ? 0.12 : 0.25));
       this.books.setOverride(next.b, P.pos, P.quat, true);
     }
   }
@@ -374,11 +376,11 @@ export class ReadView extends HandsBase {
       this.hero.has = false;
       this.lastSel = sel;
     }
-    placeHands(this.camera, this.books, this.lib.myStack(), sel, { pile: [0.0, -0.25, -0.5] });
+    placeHands(this.camera, this.books, this.lib.myStack(), sel, { pile: [0.0, -0.228, -0.5] });
     for (const b of this.lib.myStack()) this.books.setHidden(b, b === sel);
     if (sel >= 0) {
       this.books.hero.show(sel);
-      _v.set(0, -0.005, -0.345).applyQuaternion(this.camera.quaternion).add(this.camera.position);
+      _v.set(0, 0.0, -0.37).applyQuaternion(this.camera.quaternion).add(this.camera.position);
       _q.copy(this.camera.quaternion).multiply(TILT_BACK).multiply(FACE_ME);
       this.hero.to(this.books.hero.mesh, _v, _q, dt, 16);
     }

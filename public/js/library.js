@@ -157,6 +157,8 @@ function buildTable(k, t) {
 }
 
 export function buildLibrary(scene) {
+  const pools = [];
+  let finaleOn = false;
   const LIB = LAYOUT.library;
   const rect = LIB.rect;
   const kit = new Kit();
@@ -268,13 +270,13 @@ export function buildLibrary(scene) {
     const mk = new Kit();
     const thread = (x0, y0, x1, y1) => {
       const len = Math.hypot(x1 - x0, y1 - y0);
-      mk.box(len, 0.005, 0.005, '#e9eee9', { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: D.d / 2 + 0.01, rz: Math.atan2(y1 - y0, x1 - x0), center: true });
+      mk.box(len, 0.004, 0.004, '#e9eee9', { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: -D.d / 2 + 0.04, rz: Math.atan2(y1 - y0, x1 - x0), center: true });
     };
     for (const s of [-1, 1]) {
       if (r() < 0.3) continue;
       const cx = s * (D.w / 2 - 0.06);
       const cy = innerOf(cab.kind).y1 - 0.01;
-      const L = 0.16 + r() * 0.1;
+      const L = 0.09 + r() * 0.04;
       const A = [0, 0.4, 0.8, 1.2, Math.PI / 2];
       for (const a of A) thread(cx, cy, cx - s * Math.cos(a) * L, cy - Math.sin(a) * L);
       for (const f of [0.5, 0.85]) for (let j = 0; j < 4; j++) thread(cx - s * Math.cos(A[j]) * L * f, cy - Math.sin(A[j]) * L * f, cx - s * Math.cos(A[j + 1]) * L * f, cy - Math.sin(A[j + 1]) * L * f);
@@ -285,7 +287,7 @@ export function buildLibrary(scene) {
     mess.add(new THREE.Mesh(mg, toonVC), new THREE.Mesh(mg, outlineMaterial(0.006)));
     mess.applyMatrix4(M);
     scene.add(mess);
-    out.push({ cab, rows, plaque, plaqueMat, mess, done: false, shine: 0 });
+    out.push({ cab, rows, plaque, plaqueMat, pw, ph, mess, done: false, shine: 0 });
   }
 
   for (const t of LIB.tables) {
@@ -299,6 +301,7 @@ export function buildLibrary(scene) {
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
     pool.position.set(t.x - t.w / 2 + 0.4, 0.795, t.z - 0.1);
     scene.add(pool);
+    pools.push(pool);
   }
 
   // A rolling ladder against the shelf wall, an armchair, a standing globe, a fern that bites.
@@ -381,7 +384,7 @@ export function buildLibrary(scene) {
     g.fillStyle = '#efd9a0';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = `italic 700 74px ${SERIF}`;
+    g.font = `italic 700 62px ${SERIF}`;
     g.fillText('The Reading Room', W / 2, H / 2 + 4);
   });
   const signMat = new THREE.MeshToonMaterial({ gradientMap, map: sign });
@@ -424,7 +427,15 @@ export function buildLibrary(scene) {
       if (!o?.mess) return;
       o.done = done;
       o.mess.visible = !done;
-      o.plaqueMat.emissive?.set(done ? '#3a2a10' : '#000000');
+      o.plaqueMat.emissive?.set(done ? '#6a4c1a' : '#000000');
+    },
+    // Every case done: the whole wall glows, plaques shining one after another.
+    finale(on) {
+      finaleOn = on;
+      out.forEach((o, i) => {
+        if (o.plaque && on) o.shine = 1.6 + i * 0.18;
+      });
+      for (const p of pools) p.material.opacity = on ? 0.95 : 0.55;
     },
     shine(c) {
       if (out[c]) out[c].shine = 1.6;
@@ -433,13 +444,13 @@ export function buildLibrary(scene) {
       for (const o of out) {
         for (const R of o.rows) {
           R.k += ((R.on ? 1 : 0) - R.k) * Math.min(1, dt * 3);
-          R.wash.material.opacity = R.k * 0.75;
+          R.wash.material.opacity = R.k * (finaleOn ? 1 : 0.75);
           R.wash.visible = R.k > 0.01;
         }
         if (o.shine > 0) {
           o.shine -= dt;
-          const s = 1 + Math.max(0, Math.sin(o.shine * 6)) * 0.08 * Math.min(1, o.shine);
-          o.plaque.scale.set(Math.min(0.78, CASE_DIMS[o.cab.kind].w - 0.16) * s, Math.min(0.78, CASE_DIMS[o.cab.kind].w - 0.16) * 0.3 * s, 1);
+          const s = o.shine > 1.6 ? 1 : 1 + Math.max(0, Math.sin(o.shine * 6)) * 0.08 * Math.min(1, o.shine);
+          o.plaque.scale.set(o.pw * s, o.ph * s, 1);
         }
       }
     },

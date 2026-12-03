@@ -599,6 +599,8 @@ export function generateMess(L) {
         const z = r.float(room.minZ + 0.4, room.maxZ - 0.4);
         const inHub = inRect(hub, x, z);
         if (inHub && r() > 0.12) continue;
+        const LR = L.library.rect; // the reading room is the Doctor's one tidy-ish room
+        if (x > LR.minX - 0.3 && x < LR.maxX + 0.3 && z > LR.minZ - 0.3 && z < LR.maxZ + 0.3) continue;
         const k0 = kind ?? pickWeighted(r, SOFT_WEIGHTS);
         const big = k0 === 'puddle' || k0 === 'grime';
         if (!big && core[grid.idx(x, z)]) continue;

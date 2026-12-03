@@ -444,6 +444,16 @@ function refreshCase(c) {
     all &&= ok;
   }
   lib.room.setDone(c, all);
+  lib.doneCases ??= new Set();
+  if (all) lib.doneCases.add(c);
+  else lib.doneCases.delete(c);
+  // Every bookcase finished: the whole room lights up.
+  const fields = BUILT.bookcases.filter((cb) => cb.kind !== 'trolley').length;
+  const finale = lib.doneCases.size === fields;
+  if (finale !== !!lib.finale) {
+    lib.finale = finale;
+    lib.room.finale(finale);
+  }
 }
 
 function nearestCase(needFacing) {
