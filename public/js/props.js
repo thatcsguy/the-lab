@@ -188,10 +188,10 @@ function shards() {
 
   // Clean: the flask, whole again, with a ribbon of green liquid.
   const clean = new Kit()
-    .cyl(0.06, 0.18, 0.26, SHARD, { x: -0.1, y: H + 0.01, z: 0 }, 16)
-    .cyl(0.12, 0.18, 0.1, '#5fd35f', { x: -0.1, y: H + 0.012, z: 0, sx: 1.04, sz: 1.04 }, 16)
-    .cyl(0.055, 0.055, 0.14, SHARD, { x: -0.1, y: H + 0.27, z: 0 }, 12)
-    .torus(0.058, 0.012, '#e8f8ff', { x: -0.1, y: H + 0.41, z: 0, rx: Math.PI / 2 }, Math.PI * 2, 14);
+    .cyl(0.06, 0.18, 0.26, SHARD, { x: -0.37, y: H + 0.01, z: 0.03 }, 16)
+    .cyl(0.12, 0.18, 0.1, '#5fd35f', { x: -0.37, y: H + 0.012, z: 0.03, sx: 1.04, sz: 1.04 }, 16)
+    .cyl(0.055, 0.055, 0.14, SHARD, { x: -0.37, y: H + 0.27, z: 0.03 }, 12)
+    .torus(0.058, 0.012, '#e8f8ff', { x: -0.37, y: H + 0.41, z: 0.03, rx: Math.PI / 2 }, Math.PI * 2, 14);
 
   return { base: base.build(), mess: [messA.build(), messB.build(), messC.build()], clean: clean.build(), glow: glow.build() };
 }
