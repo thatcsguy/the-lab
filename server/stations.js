@@ -163,10 +163,11 @@ export class StationManager {
     this.scheduleSave();
   }
 
-  // Fully solve `n` random stations and advance `partial` others part-way.
-  devSolve(n = 0, partial = 0, seed = 1) {
+  // Fully solve `n` random stations and advance `partial` others part-way
+  // (only stations that pass `only(def)`, if given).
+  devSolve(n = 0, partial = 0, seed = 1, only = null) {
     const r = rng(seed);
-    const order = r.shuffle(this.entries.map((_, i) => i)).filter((i) => !this.entries[i].occ);
+    const order = r.shuffle(this.entries.map((_, i) => i)).filter((i) => !this.entries[i].occ && (!only || only(this.entries[i].def)));
     order.slice(0, n + partial).forEach((idx, k) => {
       const e = this.get(idx);
       const puz = PUZZLES[e.def.type];

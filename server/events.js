@@ -90,6 +90,16 @@ export const eventHandlers = {
     ctx.stations.devSolve(n, partial, data?.seed | 0 || 1);
   },
 
+  // Fix `chaotic` of the big fuse boxes (their features power up) and `n` of the others.
+  'dev.fuse'(ctx, player, data) {
+    if (!ctx.dev) return;
+    const n = Math.max(0, Math.min(100, data?.n | 0));
+    const chaotic = Math.max(0, Math.min(10, data?.chaotic | 0));
+    const seed = data?.seed | 0 || 1;
+    if (chaotic) ctx.stations.devSolve(chaotic, 0, seed, (d) => d.type === 'fusebox' && d.tier === 'chaotic');
+    if (n) ctx.stations.devSolve(n, 0, seed, (d) => d.type === 'fusebox' && d.tier !== 'chaotic');
+  },
+
   'dev.reset'(ctx) {
     if (!ctx.dev) return;
     ctx.stations.reset();

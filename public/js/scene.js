@@ -85,6 +85,22 @@ export function buildLab() {
     shell.push(wall);
   }
 
+  // ---- Power: the big features that a chaotic fuse box switches on ------------------
+  // Each feature reads its level (0..1) from here every frame. Switching on
+  // sputters for a moment before it catches.
+  const power = new Map();
+  animated.push((t, dt) => {
+    for (const P of power.values()) {
+      P.time = t;
+      if (P.target > P.level || (P.target === 1 && P.level < 1)) {
+        const since = t - (P.t0 ?? t);
+        if (P.t0 == null) P.t0 = t;
+        if (since < 1.3) P.level = Math.random() < 0.25 + since * 0.5 ? 0.35 + Math.random() * 0.6 : 0.05;
+        else P.level = Math.min(1, P.level + dt * 1.2);
+      } else if (P.target < P.level) P.level = Math.max(0, P.level - dt * 1.5);
+    }
+  });
+
   // ---- Static furniture, merged -------------------------------------------------
   const kit = new Kit();
   // Wainscot and a stripe all the way round.
@@ -102,10 +118,10 @@ export function buildLab() {
     if (f.render === false) continue;
     const b = FURN[f.type];
     if (!b) continue;
-    if (f.ry && !SCENE_FURN.has(f.type)) kit.at({ x: f.x, z: f.z, ry: f.ry }, (k) => b(k, { ...f, x: 0, z: 0, ry: 0, local: true }, animated, scene));
-    else b(kit, f, animated, scene);
+    if (f.ry && !SCENE_FURN.has(f.type)) kit.at({ x: f.x, z: f.z, ry: f.ry }, (k) => b(k, { ...f, x: 0, z: 0, ry: 0, local: true }, animated, scene, power));
+    else b(kit, f, animated, scene, power);
   }
-  for (const d of BUILT.decor) DECOR[d.kind]?.(kit, d, animated, scene);
+  for (const d of BUILT.decor) DECOR[d.kind]?.(kit, d, animated, scene, power);
   for (const c of BUILT.clutter) kit.at({ x: c.x, z: c.z, ry: c.ry }, (k) => JUNK[c.kind]?.(k, c, rng(c.seed)));
 
   const staticGeo = kit.build();
@@ -155,6 +171,17 @@ export function buildLab() {
     setLocal(steps, changed) {
       litter.refresh(steps, changed);
     },
+    // Switch a big feature (megaVat, serverTower, kiln, workLights) on or off.
+    setPower(kind, on, instant = false) {
+      const P = power.get(kind);
+      if (!P) return;
+      const target = on ? 1 : 0;
+      if (P.target === target) return;
+      P.target = target;
+      P.t0 = null;
+      if (instant) P.level = target;
+    },
+    powerOf: (kind) => power.get(kind)?.level ?? 0,
     update(t, dt) {
       alarm.update(dt);
       for (const fn of animated) fn(t, dt);
@@ -261,7 +288,8 @@ const FURN = {
     k.box(f.w - 0.4, 0.016, f.d - 0.4, '#a8505f', { x: f.x, z: f.z });
     k.box(f.w - 0.8, 0.02, f.d - 0.8, '#7a3b4a', { x: f.x, z: f.z });
   },
-  kiln(k, f, animated, scene) {
+  kiln(k, f, animated, scene, power) {
+    const P = powerSlot(power, 'kiln');
     const y = 3.2;
     k.cyl(0.5, 1.6, 1.0, '#5d6f86', { x: f.x, y, z: f.z }, 20);
     k.cyl(1.62, 1.62, 0.12, '#3b4552', { x: f.x, y, z: f.z }, 20);
@@ -274,10 +302,13 @@ const FURN = {
     const light = new THREE.PointLight(0xff9a3c, 30, 12, 1.5);
     light.position.set(f.x, y - 0.6, f.z);
     scene.add(light);
+    const cold = new THREE.Color('#2a1d17');
+    const hot = new THREE.Color();
     animated.push((t) => {
       const fl = 0.85 + Math.sin(t * 7) * 0.08 + Math.sin(t * 13.3) * 0.05;
-      light.intensity = 30 * fl;
-      glow.material.color.setRGB(1, 0.62 + fl * 0.1, 0.3);
+      light.intensity = 30 * fl * P.level;
+      hot.setRGB(1, 0.62 + fl * 0.1, 0.3);
+      glow.material.color.copy(cold).lerp(hot, P.level);
     });
   },
   island(k, f) {
@@ -376,8 +407,101 @@ const FURN = {
   },
 };
 
+function powerSlot(power, kind) {
+  if (!power.has(kind)) power.set(kind, { level: 0, target: 0, t0: null });
+  return power.get(kind);
+}
+
+let poolTex = null;
+function poolTexture() {
+  if (poolTex) return poolTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  poolTex = new THREE.CanvasTexture(c);
+  poolTex.colorSpace = THREE.SRGBColorSpace;
+  return poolTex;
+}
+// A soft additive pool of light lying on the floor.
+function additiveDisc(size, color) {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: poolTexture(), color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  m.renderOrder = -1;
+  return m;
+}
+
 const DECOR = {
-  megaVat(k, d, animated, scene) {
+  // A bank of big industrial work lights on a truss under the ceiling. Dark
+  // until its fuse box is fixed; then the lamps burn, cones of light fall to
+  // the floor and one real light fills the area.
+  workLights(k, d, animated, scene, power) {
+    const P = powerSlot(power, 'workLights');
+    const yb = ROOM.height - 0.85;
+    const cols = [-d.w / 3, 0, d.w / 3];
+    const rows = [-d.d / 4, d.d / 4];
+    for (const rz of rows) {
+      k.box(d.w + 0.6, 0.12, 0.12, '#3b4552', { x: d.x, y: yb, z: d.z + rz });
+      k.box(d.w + 0.6, 0.04, 0.04, '#ffc61a', { x: d.x, y: yb + 0.12, z: d.z + rz });
+      for (const sx of [-0.5, 0.5]) k.box(0.05, ROOM.height - yb - 0.12, 0.05, '#5d6f86', { x: d.x + sx * d.w, y: yb + 0.12, z: d.z + rz });
+    }
+    k.box(0.1, 0.1, d.d / 2 + 0.2, '#3b4552', { x: d.x, y: yb + 0.02, z: d.z });
+    const bulbs = [];
+    for (const cx of cols) {
+      for (const rz of rows) {
+        const x = d.x + cx;
+        const z = d.z + rz;
+        k.cyl(0.08, 0.5, 0.4, '#4b5b70', { x, y: yb - 0.42, z }, 16);
+        k.cyl(0.03, 0.03, 0.06, '#2c3036', { x, y: yb - 0.04, z }, 8);
+        k.torus(0.5, 0.025, '#2c3036', { x, y: yb - 0.42, z, rx: Math.PI / 2 }, Math.PI * 2, 20);
+        bulbs.push([x, z]);
+      }
+    }
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0x2a2a26 });
+    const bulbGeo = new THREE.CircleGeometry(0.46, 20).rotateX(Math.PI / 2);
+    const coneMat = new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0xfff1c9, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const coneH = yb - 0.42;
+    const coneGeo = new THREE.CylinderGeometry(0.48, 1.7, coneH, 24, 1, true).translate(0, -coneH / 2, 0);
+    const cones = [];
+    for (const [x, z] of bulbs) {
+      const b = new THREE.Mesh(bulbGeo, bulbMat);
+      b.position.set(x, yb - 0.425, z);
+      scene.add(b);
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.position.set(x, yb - 0.42, z);
+      cone.renderOrder = 2;
+      scene.add(cone);
+      cones.push(cone);
+    }
+    const pool = additiveDisc(1, 0xfff1c9);
+    pool.scale.set(d.w + 4, 1, d.d + 4);
+    pool.position.set(d.x, 0.025, d.z);
+    scene.add(pool);
+    const light = new THREE.PointLight(0xfff1d6, 0, 18, 1.1);
+    light.position.set(d.x, yb - 1.2, d.z);
+    scene.add(light);
+    const dark = new THREE.Color('#2a2a26');
+    const lit = new THREE.Color('#fffbe8');
+    animated.push(() => {
+      const L = P.level;
+      bulbMat.color.copy(dark).lerp(lit, L);
+      coneMat.opacity = 0.12 * L;
+      pool.material.opacity = 0.4 * L;
+      light.intensity = 45 * L;
+      const vis = L > 0.01;
+      pool.visible = vis;
+      for (const c of cones) c.visible = vis;
+    });
+  },
+  megaVat(k, d, animated, scene, power) {
+    const P = powerSlot(power, 'megaVat');
     const R = 1.4;
     k.cyl(R + 0.1, R + 0.1, 0.3, '#3b4552', { x: d.x, z: d.z }, 24);
     k.cyl(R, R, 2.4, '#8d99a6', { x: d.x, y: 0.3, z: d.z }, 24);
@@ -404,18 +528,31 @@ const DECOR = {
       scene.add(b);
       bubbles.push({ b, a: i * 0.9, r: 0.3 + (i % 3) * 0.35, ph: i * 0.37 });
     }
-    const light = new THREE.PointLight(0x7cff6b, 14, 7, 1.5);
+    const light = new THREE.PointLight(0x7cff6b, 14, 9, 1.4);
     light.position.set(d.x, 3.3, d.z);
     scene.add(light);
+    // Powered: bright goo, bubbles, a green glow over the rim and on the floor.
+    const halo = additiveDisc(5.5, 0x7cff6b);
+    halo.position.set(d.x, 0.03, d.z);
+    scene.add(halo);
+    const dead = new THREE.Color('#203a1e');
+    const live = new THREE.Color('#7cff6b');
     animated.push((t) => {
+      const L = P.level;
+      goo.material.color.copy(dead).lerp(live, L);
+      light.intensity = 18 * L * (0.9 + 0.1 * Math.sin(t * 3));
+      halo.material.opacity = 0.35 * L;
+      halo.visible = L > 0.01;
       for (const o of bubbles) {
         const k = (t * 0.6 + o.ph) % 1;
+        o.b.visible = L > 0.3;
         o.b.position.set(d.x + Math.cos(o.a) * o.r, 2.62 + k * 0.5, d.z + Math.sin(o.a) * o.r);
-        o.b.scale.setScalar(k < 0.85 ? 0.5 + k : (1 - k) * 9);
+        o.b.scale.setScalar((k < 0.85 ? 0.5 + k : (1 - k) * 9) * L);
       }
     });
   },
-  serverTower(k, d, animated, scene) {
+  serverTower(k, d, animated, scene, power) {
+    const P = powerSlot(power, 'serverTower');
     const H = 3.8;
     k.box(1.8, H, 1.8, '#2f3a48', { x: d.x, z: d.z });
     k.box(1.9, 0.12, 1.9, '#5d6f86', { x: d.x, y: H, z: d.z });
@@ -449,12 +586,32 @@ const DECOR = {
     }
     scene.add(dots);
     const cols = ['#5be37a', '#5be37a', '#ffc93c', '#4fa8ff', '#1d2733'].map((c) => new THREE.Color(c));
+    const dark = new THREE.Color('#141a20');
+    const standby = new THREE.Color('#7a1d18');
+    const c = new THREE.Color();
+    // Powered: the panels blink, a cold glow rings the floor and the top band.
+    const halo = additiveDisc(5, 0x4fa8ff);
+    halo.position.set(d.x, 0.03, d.z);
+    scene.add(halo);
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 1.9), new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    crown.position.set(d.x, H - 0.39, d.z);
+    scene.add(crown);
     let last = -1;
     animated.push((t) => {
+      const L = P.level;
+      halo.material.opacity = 0.4 * L;
+      halo.visible = crown.visible = L > 0.01;
+      crown.material.opacity = 0.5 * L;
       const tick = Math.floor(t * 6);
-      if (tick === last) return;
+      if (tick === last && L === P.drawn) return;
       last = tick;
-      for (const i of lights) dots.setColorAt(i, cols[Math.floor(Math.abs(Math.sin(i * 12.9898 + tick * 0.37) * 43758.5453)) % cols.length]);
+      P.drawn = L;
+      for (const i of lights) {
+        const h = Math.floor(Math.abs(Math.sin(i * 12.9898 + tick * 0.37) * 43758.5453));
+        // Unpowered: dark, with a few red standby lights breathing.
+        c.copy(i % 11 === 0 && Math.sin(t * 2 + i) > 0 ? standby : dark).lerp(cols[h % cols.length], L);
+        dots.setColorAt(i, c);
+      }
       dots.instanceColor.needsUpdate = true;
     });
   },
@@ -709,6 +866,24 @@ function buildLitter(scene) {
 }
 
 // ---- Textures -------------------------------------------------------------------
+
+// Bright at the top of a light cone, fading to nothing at the floor.
+let coneTex = null;
+function coneTexture() {
+  if (coneTex) return coneTex;
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 128);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 4, 128);
+  coneTex = new THREE.CanvasTexture(c);
+  coneTex.colorSpace = THREE.SRGBColorSpace;
+  return coneTex;
+}
 
 function tileTexture() {
   const c = document.createElement('canvas');
@@ -1146,6 +1321,8 @@ function scoreboard(scene) {
       g.fillText(`${Math.round(p.total * 100)}%`, W - 40, 70);
       g.textAlign = 'left';
       let y = 132;
+      const rows = LAYOUT.jobs.filter((z) => p.jobs?.[z.id]).length;
+      const rowH = Math.min(43, (H - 132 - 40) / Math.max(1, rows));
       for (const z of LAYOUT.jobs) {
         const zp = p.jobs?.[z.id];
         if (!zp) continue;
@@ -1160,7 +1337,7 @@ function scoreboard(scene) {
         g.textAlign = 'right';
         g.fillText(`${zp.solved}/${zp.count}`, W - 40, y);
         g.textAlign = 'left';
-        y += 43;
+        y += rowH;
       }
       // Crew on shift: one little janitor cap per person.
       const crew = Math.max(0, p.crew ?? 0);

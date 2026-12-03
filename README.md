@@ -13,6 +13,16 @@ on the light table). There are no panels, counters or hint text. Other players s
 there and the station's progress lamp, but not the puzzle itself. Solved stations come clean,
 the litter around them disappears, and the whole lab brightens as it gets cleaner.
 
+**Fuse boxes** hang on the walls all around the lab: 44 breaker cabinets with their doors hanging
+open, on the outer walls, the partition baffles and the outside of the break-room and reading-room
+walls. Each is Lights Out: a grid of toggle switches (3x3, 4x4 or 5x5), each with a lamp above it.
+A switch flips its own lamp and its neighbours'; light them all. Point at a switch and its copper
+traces glow on the board, showing which lamps it drives. A fixed box lights its caged wall lamp and
+throws a warm pool of light on the wall and floor around it; broken ones sputter. Four heavy,
+hazard-striped boxes have odd wiring (knight and king moves, always drawn on the board) and each
+powers something big through a conduit along the ceiling: the mega vat, the server tower, the kiln
+and a bank of work lights. They stay dark until their box is fixed.
+
 **The Doctor's Filing System** is the room-scale job. 116 bits of glassware (round flasks,
 conical flasks, square bottles and tubes in three sizes, with one to three necks, coloured
 stoppers and coloured liquids) lie all over the lab. Each wears a catalogue tag that matches the
@@ -81,6 +91,7 @@ Dev commands are on unless `LAB_DEV=0` or `NODE_ENV=production`.
 | `?solve=120&partial=60` | Fully solve 120 random stations and half-solve 60 more |
 | `?cam=overview` | Top-down view of the whole lab |
 | `?file=60` | Shelve 60 random loose glassware items where they belong |
+| `?fuse=12&power=4` | Fix 12 random normal fuse boxes and 4 chaotic ones (their features power up) |
 | `?cab=cab-03` | Join in front of that filing cabinet |
 | `?item=42&hold=1` | Join next to loose item 42 (and pick it up) |
 | `?lib=80` | Shelve 80 random loose books where they belong |
@@ -89,7 +100,7 @@ Dev commands are on unless `LAB_DEV=0` or `NODE_ENV=production`.
 | `?hud=0` | No-op (there is no HUD any more) |
 
 From the browser console: `lab.dev.goto('pat-004')`, `lab.dev.open('shd-010')`,
-`lab.dev.solve(50, 20)`, `lab.dev.reset()`, `lab.dev.overviewOn(true)`, `lab.dev.file(40)`,
+`lab.dev.solve(50, 20)`, `lab.dev.fuse(12, 4)`, `lab.dev.reset()`, `lab.dev.overviewOn(true)`, `lab.dev.file(40)`,
 `lab.dev.gotoCab('cab-01')`, `lab.dev.gotoItem(42)`, `lab.dev.answer()` (where the held item goes),
 `lab.dev.lib(100)`, `lab.dev.gotoCase('case-astro')`, `lab.dev.gotoBook(12)`, `lab.HOME[b]` (where book b belongs).
 
@@ -143,6 +154,7 @@ public/              The client (plain ES modules, Three.js via an import map)
   js/main.js         Wiring, networking callbacks, interpolation, camera, main loop
   js/scene.js        Room shell, furniture, clutter, signs, scoreboard, grime, lighting
   js/stations.js     Instanced station props + progress beacons (about 30 draw calls)
+  js/fuse-areas.js   Fuse box wall lamps, light pools, meters, conduits to the features they power
   js/items.js        Instanced glassware: loose, carried or shelved, with glide/spit animations
   js/filing.js       Filing cabinets: carcass per grid, crest, hints, mess, lamp
   js/cabinet-view.js Standing at a cabinet: eye-level camera, pointing, shelving

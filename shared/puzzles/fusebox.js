@@ -23,6 +23,9 @@
 // lands in the tier's range.
 import { rng } from '../rng.js';
 
+// Bumped when the generator changes: unsolved saved boxes are dealt again.
+export const GEN = 1;
+
 export const TIERS = {
   small: { n: 3, par: [3, 4], label: '3x3' },
   medium: { n: 4, par: [5, 6], label: '4x4' },
@@ -199,7 +202,7 @@ export function generate(seed, tier) {
   }
   if (!dark) ({ d: dark, best: par } = fallback);
   const lit = bitsToArray(~dark & ((1 << T) - 1), T);
-  return { tier, n, chaotic: !!cfg.chaotic, links, initial: lit.slice(), lit, flips: new Array(T).fill(0), par, moves: 0, restarts: 0, solved: false };
+  return { gen: GEN, tier, n, chaotic: !!cfg.chaotic, links, initial: lit.slice(), lit, flips: new Array(T).fill(0), par, moves: 0, restarts: 0, solved: false };
 }
 
 function press(state, i) {
@@ -267,4 +270,4 @@ export function view(state) {
   };
 }
 
-export default { type: 'fusebox', name: 'Fuse Box', wo: 'WO-14', TIERS, generate, apply, progress, view, devSolve };
+export default { type: 'fusebox', name: 'Fuse Box', wo: 'WO-14', gen: GEN, TIERS, generate, apply, progress, view, devSolve };

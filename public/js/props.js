@@ -8,6 +8,7 @@
 import { Kit } from './geom.js';
 import { PALETTE } from '/shared/puzzles/palette.js';
 import { rng } from '/shared/rng.js';
+import { FUSE } from '/shared/layout/templates.js';
 
 const C = PALETTE.map((p) => p.hex);
 const GLASS = '#d8f3ff';
@@ -21,7 +22,12 @@ export const BEACON = {
   decanting: { x: 0.62, z: -0.3, y0: 0.95, top: 2.1 },
   patchpanel: { x: 0.32, z: -0.1, y0: 1.8, top: 2.15 },
   shards: { x: 0.6, z: -0.36, y0: 0.9, top: 1.65 },
+  fusebox: { x: 0.25, z: 0.0, y0: FUSE.normal.y0 + FUSE.normal.h, top: FUSE.normal.y0 + FUSE.normal.h + 0.14 },
+  fuseboxBig: { x: 0.38, z: 0.0, y0: FUSE.big.y0 + FUSE.big.h, top: FUSE.big.y0 + FUSE.big.h + 0.14 },
 };
+
+// Which prop set a station uses: the chaotic fuse boxes are bigger, heavier panels.
+export const propKey = (s) => (s.type === 'fusebox' && s.tier === 'chaotic' ? 'fuseboxBig' : s.type);
 
 function decanting() {
   const y0 = 0.95; // island top
@@ -209,4 +215,184 @@ function shards() {
   return { base: base.build(), mess: [messA.build(), messB.build(), messC.build()], clean: clean.build(), glow: glow.build() };
 }
 
-export const PROP_BUILDERS = { decanting, patchpanel, shards };
+
+// ---- Fuse boxes (wall-mounted) ---------------------------------------------------
+// Local frame: the box's centre is at x = z = 0, its front faces +z, its back
+// is at z = -d/2 and the wall is FUSE.standoff further back. y is from the floor.
+const FUSE_BODY = '#b8743c'; // rust-orange sheet steel: easy to spot on a grey-green wall
+const FUSE_BODY_BIG = '#4f5b64';
+const HAZARD = '#ffc61a';
+const INK = '#1b1f22';
+
+export function fuseDimsOf(big) {
+  const D = big ? FUSE.big : FUSE.normal;
+  const wallZ = -D.d / 2 - FUSE.standoff;
+  const boardZ = -D.d / 2 + 0.02 + 0.012; // front face of the inner board
+  const lampY = big ? FUSE.lampY.big : FUSE.lampY.normal;
+  return { ...D, wallZ, boardZ, lampY, bulb: [0, lampY, wallZ + 0.17] };
+}
+
+// Grid geometry for an n x n panel: cell centres, lamp and switch positions.
+export function fuseGrid(big, n) {
+  const D = fuseDimsOf(big);
+  const pitch = big ? 0.17 : { 3: 0.15, 4: 0.118, 5: 0.096 }[n] ?? 0.1;
+  const py = pitch * (big ? 1.15 : 1.22); // cells are taller than wide: lamp over toggle
+  const cy0 = D.y0 + (big ? 0.48 : 0.36);
+  const x0 = -((n - 1) * pitch) / 2;
+  const y0 = cy0 + ((n - 1) * py) / 2; // row 0 is the top row
+  const cell = (i) => ({ x: x0 + (i % n) * pitch, y: y0 - Math.floor(i / n) * py });
+  return {
+    n,
+    pitch,
+    py,
+    cy0,
+    boardZ: D.boardZ,
+    cell,
+    lamp: (i) => ({ x: cell(i).x, y: cell(i).y + py * 0.33 }),
+    sw: (i) => ({ x: cell(i).x, y: cell(i).y - py * 0.17 }),
+    // Which cell a board point is in (or -1).
+    at(x, y) {
+      const c = Math.round((x - x0) / pitch);
+      const r = Math.round((y0 - y) / py);
+      if (c < 0 || r < 0 || c >= n || r >= n) return -1;
+      if (Math.abs(x - (x0 + c * pitch)) > pitch * 0.5 || Math.abs(y - (y0 - r * py)) > py * 0.5) return -1;
+      return r * n + c;
+    },
+  };
+}
+
+// The cabinet: brackets, body, inner board, open door, conduit, caged wall
+// lamp (the bulb itself is drawn lit or dark by fuse-areas.js). Shared by the
+// instanced prop and the live station.
+export function fuseCabinetKit(big = false) {
+  const D = fuseDimsOf(big);
+  const { w, h, d, y0, wallZ, lampY } = D;
+  const t = 0.02;
+  const zb = -d / 2;
+  const body = big ? FUSE_BODY_BIG : FUSE_BODY;
+  const k = new Kit();
+  // Standoff brackets into the wall.
+  for (const sx of [-1, 1]) for (const fy of [0.12, 0.82]) k.box(0.05, 0.05, FUSE.standoff, STEEL_DARK, { x: sx * (w / 2 - 0.09), y: y0 + h * fy, z: zb - FUSE.standoff / 2 });
+  // Body: back, sides, top, bottom.
+  k.box(w, h, t, body, { y: y0, z: zb + t / 2 })
+    .box(t, h, d, body, { x: -(w / 2 - t / 2), y: y0 })
+    .box(t, h, d, body, { x: w / 2 - t / 2, y: y0 })
+    .box(w, t, d, body, { y: y0 + h - t })
+    .box(w, t, d, body, { y: y0 });
+  // Inner board and a header strip across the top of it.
+  k.box(w - 0.06, h - 0.06, 0.012, '#26312c', { y: y0 + 0.03, z: zb + t + 0.006 });
+  k.box(w - 0.1, big ? 0.085 : 0.07, 0.01, '#14191b', { y: y0 + h - (big ? 0.12 : 0.1), z: D.boardZ + 0.005 });
+  // Front lip.
+  const lip = big ? 0.045 : 0.03;
+  if (big) {
+    // Hazard stripes all round the front frame.
+    const seg = 0.07;
+    const run = (len, place) => {
+      const n = Math.round(len / seg);
+      for (let i = 0; i < n; i++) place(-len / 2 + (i + 0.5) * (len / n), len / n, i % 2 ? INK : HAZARD);
+    };
+    run(w, (u, l, c) => k.box(l, lip, 0.012, c, { x: u, y: y0 + h - lip, z: d / 2 }).box(l, lip, 0.012, c, { x: u, y: y0, z: d / 2 }));
+    run(h - 2 * lip, (u, l, c) => k.box(lip, l, 0.012, c, { x: -w / 2 + lip / 2, y: y0 + h / 2 + u - l / 2, z: d / 2 }).box(lip, l, 0.012, c, { x: w / 2 - lip / 2, y: y0 + h / 2 + u - l / 2, z: d / 2 }));
+    // Corner bolts, a heavy main breaker handle on the right side.
+    for (const sx of [-1, 1]) for (const fy of [0, 1]) k.cyl(0.018, 0.018, 0.02, '#c8d0d6', { x: sx * (w / 2 - 0.03), y: y0 + 0.03 + fy * (h - 0.06), z: d / 2 + 0.012, rx: Math.PI / 2, center: true }, 8);
+    k.box(0.05, 0.22, 0.1, STEEL_DARK, { x: w / 2 + 0.025, y: y0 + h * 0.45 });
+    k.box(0.04, 0.04, 0.2, '#d8452f', { x: w / 2 + 0.075, y: y0 + h * 0.45 + 0.16, z: 0.04, rx: -0.5 });
+  } else {
+    k.box(w, lip, 0.01, '#4d5a55', { y: y0 + h - lip, z: d / 2 })
+      .box(w, lip, 0.01, '#4d5a55', { y: y0, z: d / 2 })
+      .box(lip, h, 0.01, '#4d5a55', { x: -w / 2 + lip / 2, y: y0, z: d / 2 })
+      .box(lip, h, 0.01, '#4d5a55', { x: w / 2 - lip / 2, y: y0, z: d / 2 });
+  }
+  // Hinges and the door, swung open to the left.
+  for (const fy of [0.15, 0.85]) k.cyl(0.012, 0.012, 0.07, '#9aa5b1', { x: -w / 2, y: y0 + h * fy - 0.035, z: d / 2 }, 8);
+  k.at({ x: -w / 2, z: d / 2, ry: -2.75 }, (kk) => {
+    kk.box(w, h, 0.02, body, { x: w / 2, y: y0, z: 0.012 });
+    // inside of the door: a yellowed wiring chart, outside: a handle and a hazard plate
+    kk.box(w * 0.62, h * 0.55, 0.004, '#e8dfc2', { x: w / 2, y: y0 + h * 0.3, z: 0.024 });
+    for (let i = 0; i < 4; i++) kk.box(w * 0.48, 0.008, 0.002, '#8a7f66', { x: w / 2, y: y0 + h * (0.38 + i * 0.1), z: 0.027 });
+    kk.box(0.03, 0.12, 0.03, '#c8d0d6', { x: w - 0.06, y: y0 + h * 0.45, z: -0.01 });
+    kk.box(0.16, 0.14, 0.004, HAZARD, { x: w / 2, y: y0 + h * 0.62, z: -0.001 });
+    kk.box(0.1, 0.02, 0.005, INK, { x: w / 2, y: y0 + h * 0.62 + 0.06, z: -0.002 });
+  });
+  // Conduit from the top of the box up the wall.
+  const cr = big ? 0.05 : 0.025;
+  k.cyl(cr, cr, 2.38 - (y0 + h), '#7f8d9c', { x: w * 0.3, y: y0 + h, z: wallZ + cr + 0.01 }, 10);
+  k.box(cr * 2.6, 0.05, FUSE.standoff + 0.05, '#7f8d9c', { x: w * 0.3, y: y0 + h - 0.01, z: wallZ + (FUSE.standoff + 0.05) / 2 });
+  // The caged wall lamp above: bracket, cap, cage.
+  const [, by, bz] = fuseDimsOf(big).bulb;
+  const cage = big ? 0.1 : 0.075;
+  k.box(0.04, 0.04, bz - wallZ, STEEL_DARK, { y: by + cage + 0.02, z: wallZ + (bz - wallZ) / 2 });
+  k.cyl(cage * 0.7, cage * 0.9, 0.05, '#3b4552', { y: by + cage - 0.03, z: bz }, 12);
+  for (const fy of [-0.6, 0.05]) k.torus(cage, 0.005, '#2a3036', { y: by + fy * cage, z: bz, rx: Math.PI / 2 }, Math.PI * 2, 16);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    k.box(0.006, cage * 1.6, 0.006, '#2a3036', { x: Math.cos(a) * cage, y: by - cage * 0.95, z: bz + Math.sin(a) * cage });
+  }
+  return k;
+}
+
+function fuseProp(big) {
+  const D = fuseDimsOf(big);
+  const { w, h, d, y0, wallZ } = D;
+  const base = fuseCabinetKit(big);
+  // A stand-in grid of switches and dark lamps for the instanced (distant) box.
+  const G = fuseGrid(big, 4);
+  for (let i = 0; i < 16; i++) {
+    const L = G.lamp(i);
+    const S = G.sw(i);
+    base.cyl(G.pitch * 0.15, G.pitch * 0.15, 0.012, '#3a1714', { x: L.x, y: L.y, z: G.boardZ + 0.006, rx: Math.PI / 2, center: true }, 10);
+    base.box(G.pitch * 0.42, G.pitch * 0.5, 0.008, '#9aa5b1', { x: S.x, y: S.y - G.pitch * 0.25, z: G.boardZ + 0.004 });
+    base.box(G.pitch * 0.09, G.pitch * 0.3, G.pitch * 0.09, '#20252a', { x: S.x, y: S.y - G.pitch * 0.02, z: G.boardZ + 0.03, rx: 0.9 });
+  }
+  if (big) {
+    // Hazard tape on the floor marks the spot.
+    const fz0 = d / 2 + 0.15;
+    const fw = 1.7;
+    const fd = 1.4;
+    const tape = (x, z, lw, ld) => base.box(lw, 0.006, ld, HAZARD, { x, y: 0.002, z });
+    tape(0, fz0, fw, 0.07);
+    tape(0, fz0 + fd, fw, 0.07);
+    tape(-fw / 2, fz0 + fd / 2, 0.07, fd);
+    tape(fw / 2, fz0 + fd / 2, 0.07, fd);
+  }
+
+  const r = rng(big ? 41 : 23);
+  const SOOT = '#1c1916';
+  // Mess A: soot up the wall and burnt fuses on the floor.
+  const messA = new Kit();
+  // Scorch marks licking up the wall from the top of the box.
+  for (let i = 0; i < 3; i++) {
+    const rad = (big ? 0.2 : 0.13) + r() * 0.08;
+    messA.disc(rad, SOOT, { x: (i - 1) * w * 0.28 + (r() - 0.5) * 0.08, y: y0 + h + rad * (0.6 + r() * 0.8), z: wallZ + 0.004 + i * 0.0006, rx: Math.PI / 2, sz: 1.6 }, 10);
+  }
+  for (let i = 0; i < 5; i++) {
+    messA.cyl(0.012, 0.012, 0.06, i % 2 ? '#d9c08f' : '#3a2f24', { x: (r() - 0.5) * 0.8, y: 0.012, z: d / 2 + 0.2 + r() * 0.5, rz: Math.PI / 2, ry: r() * 3, center: true }, 6);
+  }
+  messA.disc(0.35, '#2a2420', { x: 0.1, y: 0.007, z: d / 2 + 0.35, sx: 1.4 }, 14);
+  // Mess B: wires spilling out of the bottom and down to the floor.
+  const messB = new Kit();
+  const wcol = ['#d8452f', '#2b5fbf', '#e8c15a', '#1b1f22'];
+  for (let i = 0; i < 4; i++) {
+    const x0 = (i - 1.5) * 0.08;
+    messB.tube([[x0, y0 + 0.02, 0.0], [x0 + (r() - 0.5) * 0.2, y0 - 0.3, 0.12], [x0 + (r() - 0.5) * 0.4, 0.25, 0.25 + r() * 0.15], [x0 + (r() - 0.5) * 0.6, 0.01, 0.4 + r() * 0.3]], 0.008, wcol[i], {}, 16);
+  }
+  // Mess C: "out of order" tape across the front (hidden while you work it).
+  const messC = new Kit();
+  const len = Math.hypot(w, h) * 0.95;
+  const ang = Math.atan2(h, w);
+  for (const s of [-1, 1]) {
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const u = -len / 2 + (i + 0.5) * (len / n);
+      messC.box(len / n, 0.05, 0.004, i % 2 ? INK : HAZARD, { x: Math.cos(ang) * u * s, y: y0 + h / 2 + Math.sin(ang) * u - 0.025, z: d / 2 + 0.02 + (s > 0 ? 0.004 : 0), rz: ang * s, center: false });
+    }
+  }
+  // Clean: a green pilot lamp and a brass inspection tag.
+  const clean = new Kit()
+    .sphere(0.02, '#5fd35f', { x: -w / 2 + 0.08, y: y0 + h - (big ? 0.08 : 0.065), z: D.boardZ + 0.015 }, 10, 8)
+    .box(0.07, 0.045, 0.004, '#c9a650', { x: w / 2 + 0.03, y: y0 + h * 0.3, z: d / 2 - 0.02, rz: 0.15 });
+
+  return { base: base.build(), mess: [messA.build(), messB.build(), messC.build()], clean: clean.build() };
+}
+
+export const PROP_BUILDERS = { decanting, patchpanel, shards, fusebox: () => fuseProp(false), fuseboxBig: () => fuseProp(true) };

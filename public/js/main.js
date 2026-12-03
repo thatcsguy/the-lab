@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildLab } from './scene.js';
 import { buildStations } from './stations.js';
+import { buildFuseAreas } from './fuse-areas.js';
 import { createAvatar } from './avatar.js';
 import { Controls } from './controls.js';
 import { Net } from './net.js';
@@ -46,6 +47,7 @@ resize();
 
 const lab = buildLab();
 const stations = buildStations(lab.scene);
+const fuse = buildFuseAreas({ scene: lab.scene, stations, lab });
 const boxes = colliders();
 const tallBoxes = boxes.filter((b) => b.h >= 0.6);
 // Everything the camera must not end up inside: all furniture and clutter, plus
@@ -127,6 +129,7 @@ const net = new Net({
         stations.setStation(idx, msg.stations.steps[idx], pid, colorOf(pid));
         workingAt.set(pid, idx);
       }
+      stations.primed(); // from here on, station changes happen live
       refreshProgress();
     }
     if (msg.filing && !fil) initFiling(msg.filing);
@@ -696,7 +699,7 @@ try {
   fSeen = Number(localStorage.getItem('lab.fSeen')) || 0;
 } catch {}
 const cuePos = new THREE.Vector3();
-const CUE_TOP = { decanting: 1.6, patchpanel: 2.0, shards: 1.2 };
+const CUE_TOP = { decanting: 1.6, patchpanel: 2.0, shards: 1.2, fusebox: 2.45 };
 let takeSeen = 0;
 try {
   takeSeen = Number(localStorage.getItem('lab.takeSeen')) || 0;
@@ -997,6 +1000,7 @@ function frame() {
     lib.read.afterCamera(dt);
   }
   stations.update(t, camera.position, -1);
+  fuse.update(dt, camera);
   renderer.render(lab.scene, camera);
   requestAnimationFrame(frame);
 }

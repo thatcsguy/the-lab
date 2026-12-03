@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { STATIONS, LAYOUT } from '/shared/lab-layout.js';
 import { rng } from '/shared/rng.js';
-import { PROP_BUILDERS, BEACON } from './props.js';
+import { PROP_BUILDERS, BEACON, propKey } from './props.js';
 import { toonVC, outlineMaterial } from './geom.js';
 import { disposeTree } from './puzzles/kit3d.js';
 
@@ -135,14 +135,16 @@ const LIVE_HIDES = {
   decanting: { base: true, mess: [true, true, true], clean: true, glow: true },
   patchpanel: { base: true, mess: [false, true, true], clean: true, glow: true },
   shards: { base: false, mess: [false, true, true], clean: true, glow: false },
+  fusebox: { base: true, mess: [false, true, true], clean: true, glow: true },
 };
 
 export function buildStations(scene) {
   const zoneColor = Object.fromEntries(LAYOUT.jobs.map((z) => [z.id, new THREE.Color(z.color ?? "#ffffff")]));
   const byType = new Map(); // type -> { stations: [], layers }
   for (const s of STATIONS) {
-    if (!byType.has(s.type)) byType.set(s.type, { stations: [] });
-    byType.get(s.type).stations.push(s);
+    const key = propKey(s); // a puzzle type, or a variant of one (the big fuse boxes)
+    if (!byType.has(key)) byType.set(key, { stations: [] });
+    byType.get(key).stations.push(s);
   }
 
   const outline = outlineMaterial(0.012);
@@ -180,7 +182,9 @@ export function buildStations(scene) {
       const r = rng(s.seed);
       straight[s.idx] = new THREE.Matrix4().compose(tmp.set(s.x, 0, s.z), q.setFromAxisAngle(UP, s.ry), one);
       const tilt = (r() - 0.5) * 0.14; // about ±4°
-      crooked[s.idx] = new THREE.Matrix4().compose(tmp.set(s.x + (r() - 0.5) * 0.06, 0, s.z + (r() - 0.5) * 0.06), q.setFromAxisAngle(UP, s.ry + tilt), one);
+      // Boxes bolted to a wall don't get knocked askew.
+      if (s.mount === 'wall') crooked[s.idx] = straight[s.idx];
+      else crooked[s.idx] = new THREE.Matrix4().compose(tmp.set(s.x + (r() - 0.5) * 0.06, 0, s.z + (r() - 0.5) * 0.06), q.setFromAxisAngle(UP, s.ry + tilt), one);
     });
   }
 
@@ -237,7 +241,7 @@ export function buildStations(scene) {
   const pipAt = [];
   const ringAt = [];
   for (const s of STATIONS) {
-    const b = BEACON[s.type];
+    const b = BEACON[propKey(s)] ?? BEACON[s.type];
     tmp.set(b.x, 0, b.z).applyAxisAngle(UP, s.ry);
     const x = s.x + tmp.x;
     const z = s.z + tmp.z;
@@ -341,7 +345,7 @@ export function buildStations(scene) {
     occColor[idx] = occColorIn;
     const solved = step >= 10;
     const m = solved ? straight[idx] : crooked[idx];
-    const live = idx === active || kept.has(idx) ? LIVE_HIDES[sl.type] : null;
+    const live = idx === active || kept.has(idx) ? LIVE_HIDES[STATIONS[idx].type] : null;
     T.base.setMatrixAt(sl.i, live?.base ? ZERO : m);
     T.glow?.setMatrixAt(sl.i, live?.glow ? ZERO : m);
     T.mess.forEach((ms, k) => ms.setMatrixAt(sl.i, step >= MESS_HIDE_AT[k] || live?.mess[k] ? ZERO : m));
@@ -400,11 +404,22 @@ export function buildStations(scene) {
   flush();
 
   let lastT = 0;
+  const listeners = [];
+  let primed = false; // the first full update (welcome) is not news
   return {
     setStation(idx, step, occupant, occColor) {
       const was = steps[idx];
       setStation(idx, step, occupant, occColor);
       if (step >= 10 && was < 10) pops.set(idx, performance.now());
+      for (const fn of listeners) fn(idx, step, was, primed);
+    },
+    // fn(idx, step, previousStep, live): called on every station update.
+    // `live` is false for the initial state from the welcome message.
+    onStep(fn) {
+      listeners.push(fn);
+    },
+    primed() {
+      primed = true;
     },
     celebrate,
     celebrateAt,
