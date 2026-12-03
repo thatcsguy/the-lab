@@ -50,6 +50,18 @@ test('decanting: the client-side pour check agrees with the server', () => {
   }
 });
 
+test('decanting: racks start mixed, with nothing already finished', () => {
+  for (const tier of Object.keys(decanting.TIERS)) {
+    for (let seed = 1; seed <= 25; seed++) {
+      const s = decanting.generate(seed * 31, tier);
+      let pairs = 0;
+      for (const x of s.vials) for (let i = 1; i < x.length; i++) if (x[i].c === x[i - 1].c) pairs++;
+      assert.ok(pairs <= 1, `${tier} seed ${seed}: ${pairs} same-colour neighbours at the start`);
+      assert.equal(s.solved, false);
+    }
+  }
+});
+
 test('decanting: hidden layers stay revealed, even after a restart', () => {
   const s = decanting.generate(7, 'hidden');
   const v0 = decanting.view(s);

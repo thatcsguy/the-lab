@@ -79,16 +79,32 @@ export function generate(seed, tier) {
   const r = rng(seed);
   // Pick a random subset of the 8 palette colours so racks look different.
   const palette = r.shuffle([0, 1, 2, 3, 4, 5, 6, 7]).slice(0, cfg.colours);
-  let vials;
-  for (let attempt = 0; attempt < 40; attempt++) {
+  // Every rack should take a similar effort: solvable, and at most one pair of
+  // same-colour neighbours anywhere at the start (no half-sorted racks, no
+  // vial that arrives already complete). About a quarter of shuffles pass.
+  let vials = null;
+  let fallback = null;
+  let last = null;
+  for (let attempt = 0; attempt < 200 && !vials; attempt++) {
     const layers = [];
     for (const c of palette) for (let i = 0; i < CAP; i++) layers.push(c);
     r.shuffle(layers);
     let id = 0;
-    vials = [];
-    for (let i = 0; i < cfg.colours; i++) vials.push(layers.slice(i * CAP, i * CAP + CAP).map((c) => ({ id: id++, c })));
-    for (let i = 0; i < cfg.empty; i++) vials.push([]);
-    if (!isDone(vials) && solvePath(vials, 40000)) break;
+    const v = [];
+    for (let i = 0; i < cfg.colours; i++) v.push(layers.slice(i * CAP, i * CAP + CAP).map((c) => ({ id: id++, c })));
+    for (let i = 0; i < cfg.empty; i++) v.push([]);
+    last = v;
+    const mixed = pairs(v) <= 1;
+    if (!mixed && fallback) continue; // only worth a solver run if it could be used
+    if (isDone(v) || !solvePath(v, 40000)) continue;
+    if (mixed) vials = v;
+    else fallback = v;
+  }
+  vials ??= fallback;
+  if (!vials) {
+    // Never seen in testing; ship the last shuffle rather than nothing.
+    console.warn(`decanting: no solvable rack for seed ${seed} (${tier})`);
+    vials = last;
   }
   const state = {
     tier,
