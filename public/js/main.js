@@ -16,6 +16,7 @@ import {
   BUILT,
   LAYOUT,
   ROOM,
+  FURNITURE,
   colliders,
   groundHeight,
   wrapAngle,
@@ -42,6 +43,12 @@ const lab = buildLab();
 const stations = buildStations(lab.scene);
 const boxes = colliders();
 const tallBoxes = boxes.filter((b) => b.h >= 0.6);
+// Everything the camera must not end up inside: all furniture and clutter, plus
+// things that hang from the ceiling (minY > 0).
+const camBoxes = [
+  ...boxes,
+  ...FURNITURE.filter((f) => f.type === 'kiln').map((f) => ({ minX: f.x - 1.7, maxX: f.x + 1.7, minZ: f.z - 1.7, maxZ: f.z + 1.7, minY: 3.0, h: ROOM.height })),
+];
 const controls = new Controls(canvas);
 const hud = new Hud();
 
@@ -58,7 +65,7 @@ const remotes = new Map(); // id -> { info, avatar, buffer: [{time, x, y, z, yaw
 const workingAt = new Map(); // playerId -> station idx
 let world = {};
 let walkTo = null; // { x, z, yaw } while auto-walking to a station
-let camMode = { k: 0, target: 0 }; // 0 = follow camera, 1 = station close-up
+let camMode = { k: 0, target: 0, lift: 0 }; // 0 = follow camera, 1 = station close-up
 
 const ui = new PuzzleUI({
   send: (m) => me.station != null && net.send({ t: 'event', kind: 'puz.move', data: { s: me.station, m } }),
@@ -174,12 +181,27 @@ const net = new Net({
       avatarOf(msg.by)?.showEmote(msg.data.emote, performance.now());
     } else if (msg.kind === 'puz.solved') {
       avatarOf(msg.by)?.showEmote('cheer', performance.now());
-      // The solver sees the burst once their panel has closed.
-      setTimeout(() => stations.celebrate(msg.data.s), msg.by === me.id ? 2000 : 0);
+      const st = STATIONS[msg.data.s];
+      if (st) {
+        const label = `${PUZZLES[st.type].name} #${st.id.split('-')[1]}`;
+        hud.feed(msg.by === me.id ? `You cleaned ${label}` : `${nameOf(msg.by)} cleaned ${label}`, colorOf(msg.by));
+      }
+      if (msg.by === me.id) {
+        // The solver sees the burst once their panel has closed.
+        pendingBurst = msg.data.s;
+        setTimeout(firePendingBurst, 2700);
+      } else stations.celebrate(msg.data.s);
     }
   },
 });
 net.connect(myName);
+
+let pendingBurst = null;
+function firePendingBurst() {
+  if (pendingBurst == null) return;
+  stations.celebrate(pendingBurst);
+  pendingBurst = null;
+}
 
 function avatarOf(id) {
   return id === me.id ? me.avatar : remotes.get(id)?.avatar;
@@ -290,6 +312,7 @@ function leaveStation(reason) {
   walkTo = null;
   controls.camYaw = me.yaw;
   if (reason === 'solved') {
+    setTimeout(firePendingBurst, 150);
     // Hold the close-up for a beat so you see the station come clean.
     camMode.holdUntil = performance.now() + 1300;
     setTimeout(() => {
@@ -368,14 +391,14 @@ const stationLook = new THREE.Vector3();
 const lookAt = new THREE.Vector3();
 
 // Distance along a ray to the first tall furniture box (slab test), or Infinity.
-function rayBoxes(o, d, maxDist) {
+function rayBoxes(o, d, maxDist, list = tallBoxes) {
   let best = maxDist;
-  for (const b of tallBoxes) {
+  for (const b of list) {
     let t0 = 0;
     let t1 = best;
     for (const [oo, dd, lo, hi] of [
       [o.x, d.x, b.minX, b.maxX],
-      [o.y, d.y, 0, b.h],
+      [o.y, d.y, b.minY ?? 0, b.h],
       [o.z, d.z, b.minZ, b.maxZ],
     ]) {
       if (Math.abs(dd) < 1e-9) {
@@ -397,6 +420,28 @@ function rayBoxes(o, d, maxDist) {
   return best;
 }
 
+const _cv = new THREE.Vector3();
+function insideBox(p, pad) {
+  for (const b of camBoxes) {
+    if (p.x > b.minX - pad && p.x < b.maxX + pad && p.z > b.minZ - pad && p.z < b.maxZ + pad && p.y > (b.minY ?? 0) - pad && p.y < b.h + pad) return true;
+  }
+  return false;
+}
+function clearCamera(from, to) {
+  _cv.subVectors(to, from);
+  const len = _cv.length();
+  if (len < 1e-4) return to;
+  _cv.divideScalar(len);
+  const hit = rayBoxes(from, _cv, len, camBoxes);
+  let d = hit < len ? Math.max(0.3, hit - 0.3) : len;
+  const p = from.clone().addScaledVector(_cv, d);
+  while (d > 0.3 && insideBox(p, 0.25)) {
+    d -= 0.15;
+    p.copy(from).addScaledVector(_cv, d);
+  }
+  return p;
+}
+
 function updateCamera(dt) {
   if (dev.overview) {
     camera.position.set(0, 78, 34);
@@ -405,13 +450,30 @@ function updateCamera(dt) {
   }
   const { camYaw, camPitch, distance } = controls;
   camTarget.set(me.x, me.y + 1.5, me.z);
-  camDir.set(Math.sin(camYaw) * Math.cos(camPitch), Math.sin(camPitch), Math.cos(camYaw) * Math.cos(camPitch));
   // Pull the camera in if a wall, shelf or cabinet is between it and the player.
-  raycaster.set(camTarget, camDir);
-  raycaster.far = distance;
-  const hit = raycaster.intersectObjects(lab.shell, false)[0];
-  let d = hit ? hit.distance : distance;
-  d = Math.min(d, rayBoxes(camTarget, camDir, d));
+  // If that would leave it cramped against the player (backed up to a wall),
+  // swing it up and look down over the obstacle instead.
+  const reach = (pitch) => {
+    camDir.set(Math.sin(camYaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(camYaw) * Math.cos(pitch));
+    raycaster.set(camTarget, camDir);
+    raycaster.far = distance;
+    const hit = raycaster.intersectObjects(lab.shell, false)[0];
+    const d = hit ? hit.distance : distance;
+    return Math.min(d, rayBoxes(camTarget, camDir, d, camBoxes));
+  };
+  let pitch = camPitch;
+  let d = reach(pitch);
+  if (d < distance * 0.6) {
+    let best = { d, pitch };
+    for (let p = camPitch + 0.15; p <= 1.3; p += 0.15) {
+      const dd = reach(p);
+      if (dd > best.d + 0.3) best = { d: dd, pitch: p };
+      if (dd >= distance * 0.6) break;
+    }
+    camMode.lift += (best.pitch - camPitch - camMode.lift) * Math.min(1, dt * 4);
+  } else camMode.lift += (0 - camMode.lift) * Math.min(1, dt * 4);
+  pitch = camPitch + camMode.lift;
+  d = reach(pitch);
   d = Math.max(0.3, d - 0.25);
   followPos.copy(camTarget).addScaledVector(camDir, d);
   if (followPos.y < 0.2) followPos.y = 0.2;
@@ -437,6 +499,9 @@ function updateCamera(dt) {
     pos = followPos.clone().lerp(stationPos, e);
     lookAt.lerp(stationLook, e);
   }
+  // Whatever blend we ended on, never leave the camera inside a prop: walk it
+  // back toward the player's head until it's clear.
+  pos = clearCamera(camTarget, pos);
   camera.position.copy(pos);
   camera.lookAt(lookAt);
   // Fade own avatar when the camera is very close.
@@ -499,7 +564,7 @@ function frame() {
     const nearButton = Math.hypot(me.x - ALARM_BUTTON.x, me.z - ALARM_BUTTON.z) < ALARM_BUTTON.reach;
     for (const code of controls.takePressed()) {
       if (ui.isOpen) {
-        if (code === 'KeyF' || code === 'Escape') ui.close('user');
+        if (code === 'KeyF' || code === 'Escape') ui.close(ui.closing ? 'solved' : 'user');
         continue;
       }
       if (code === 'KeyF') {
@@ -524,8 +589,9 @@ function frame() {
   }
 
   lab.update(t, dt);
-  stations.update(t);
   updateCamera(dt);
+  // Keep the beacon of the station you're working at (or just cleaned) visible.
+  stations.update(t, camera.position, camMode.k > 0.02 ? camMode.last?.idx : -1);
   renderer.render(lab.scene, camera);
   requestAnimationFrame(frame);
 }

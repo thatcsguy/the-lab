@@ -9,7 +9,6 @@ import { PROP_BUILDERS, BEACON } from './props.js';
 import { toonVC, outlineMaterial } from './geom.js';
 
 const MESS_HIDE_AT = [3, 6, 10]; // mess layer k disappears once step >= this
-const GRIME_HIDE_AT = 3;
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const PIP_COUNT = 10;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -17,7 +16,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const RED = new THREE.Color('#c94a4a');
 const AMBER = new THREE.Color('#ffc93c');
 const GREEN = new THREE.Color('#5be37a');
-const PIP_OFF = new THREE.Color('#26302c');
+const UNTOUCHED = new THREE.Color('#7a3a3a'); // lamp of a station nobody has touched yet
+const NEAR_HIDE = 2.5; // beacons this close to the camera are hidden (the prompt says it all)
 
 export function stepColor(step, out = new THREE.Color()) {
   if (step >= 10) return out.copy(GREEN);
@@ -48,11 +48,11 @@ const glowTexture = () =>
 const cleanTexture = () =>
   canvasTexture(128, (g) => {
     const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grd.addColorStop(0, 'rgba(255,255,255,0.22)');
-    grd.addColorStop(0.82, 'rgba(255,255,255,0.16)');
-    grd.addColorStop(0.86, 'rgba(255,255,255,0.95)');
-    grd.addColorStop(0.93, 'rgba(255,255,255,0.95)');
-    grd.addColorStop(0.97, 'rgba(255,255,255,0)');
+    grd.addColorStop(0, 'rgba(255,255,255,0.42)');
+    grd.addColorStop(0.84, 'rgba(255,255,255,0.34)');
+    grd.addColorStop(0.87, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.95, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.98, 'rgba(255,255,255,0)');
     g.fillStyle = grd;
     g.fillRect(0, 0, 128, 128);
     // a few sparkle glints
@@ -137,6 +137,7 @@ export function buildStations(scene) {
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const tmp = new THREE.Vector3();
+  const scaleM = new THREE.Matrix4();
   const one = new THREE.Vector3(1, 1, 1);
 
   for (const [type, T] of byType) {
@@ -190,7 +191,7 @@ export function buildStations(scene) {
     const cz = (s.z + s.stand.z) / 2;
     const gs = 2.2 + r() * 0.8;
     grimeAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx + (r() - 0.5) * 0.4, 0.014, cz + (r() - 0.5) * 0.4), q.setFromAxisAngle(UP, r() * 6.28), new THREE.Vector3(gs, 1, gs * 0.8));
-    shineAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(1.9, 1, 1.9));
+    shineAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(2.7, 1, 2.7));
     shine.setColorAt(s.idx, zoneColor[s.zone].clone().lerp(new THREE.Color('#ffffff'), 0.25));
   }
   scene.add(grime, shine);
@@ -199,9 +200,16 @@ export function buildStations(scene) {
   const poleMat = new THREE.MeshToonMaterial({ color: 0x4a5560 });
   const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6).translate(0, 0.5, 0), poleMat, N);
   const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
-  const pips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff }), N * PIP_COUNT);
+  const pips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.055, 0.055, 0.055), new THREE.MeshBasicMaterial({ color: 0xffffff }), N * PIP_COUNT);
   const halos = new THREE.InstancedMesh(new THREE.TorusGeometry(0.42, 0.04, 6, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
-  for (const m of [poles, lamps, pips, halos, grime, shine]) {
+  // A pulsing floor ring in the worker's colour, so busy stations show across the room.
+  const rings = new THREE.InstancedMesh(
+    new THREE.RingGeometry(1.0, 1.12, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }),
+    N,
+  );
+  rings.renderOrder = -1;
+  for (const m of [poles, lamps, pips, halos, rings, grime, shine]) {
     m.frustumCulled = false;
     scene.add(m);
   }
@@ -209,20 +217,29 @@ export function buildStations(scene) {
   const lampPos = new Float32Array(N * 3);
   const glowCol = new Float32Array(N * 3);
   const lampAt = [];
+  const poleAt = [];
+  const pipAt = [];
+  const ringAt = [];
   for (const s of STATIONS) {
     const b = BEACON[s.type];
     tmp.set(b.x, 0, b.z).applyAxisAngle(UP, s.ry);
     const x = s.x + tmp.x;
     const z = s.z + tmp.z;
     lampAt[s.idx] = new THREE.Vector3(x, b.top, z);
-    poles.setMatrixAt(s.idx, m4.compose(tmp.set(x, b.y0, z), q.identity(), new THREE.Vector3(1, b.top - b.y0, 1)));
+    poleAt[s.idx] = new THREE.Matrix4().compose(tmp.set(x, b.y0, z), q.identity(), new THREE.Vector3(1, b.top - b.y0, 1));
+    poles.setMatrixAt(s.idx, poleAt[s.idx]);
     lamps.setMatrixAt(s.idx, m4.makeTranslation(x, b.top, z));
     lampPos.set([x, b.top, z], s.idx * 3);
     for (let k = 0; k < PIP_COUNT; k++) {
       const a = (k / PIP_COUNT) * Math.PI * 2;
-      pips.setMatrixAt(s.idx * PIP_COUNT + k, m4.makeTranslation(x + Math.cos(a) * 0.13, b.top - 0.18, z + Math.sin(a) * 0.13));
+      pipAt[s.idx * PIP_COUNT + k] = new THREE.Matrix4().makeTranslation(x + Math.cos(a) * 0.14, b.top - 0.19, z + Math.sin(a) * 0.14);
     }
+    ringAt[s.idx] = new THREE.Vector3(s.stand.x, 0.03, s.stand.z);
+    rings.setColorAt(s.idx, GREEN);
+    halos.setColorAt(s.idx, GREEN);
+    for (let k = 0; k < PIP_COUNT; k++) pips.setColorAt(s.idx * PIP_COUNT + k, GREEN);
     halos.setMatrixAt(s.idx, ZERO);
+    rings.setMatrixAt(s.idx, ZERO);
   }
   // A soft additive glow per lamp, so progress reads across the whole lab.
   const glowGeo = new THREE.BufferGeometry();
@@ -280,6 +297,7 @@ export function buildStations(scene) {
   const occ = new Array(N).fill(0);
   const pops = new Map(); // idx -> start time
   const col = new THREE.Color();
+  const near = new Array(N).fill(false); // beacon hidden because the camera is right on it
   const dirty = new Set();
   let needFlush = false;
 
@@ -295,26 +313,50 @@ export function buildStations(scene) {
     T.glow?.setMatrixAt(sl.i, m);
     T.mess.forEach((ms, k) => ms.setMatrixAt(sl.i, step >= MESS_HIDE_AT[k] ? ZERO : m));
     T.clean.setMatrixAt(sl.i, solved ? m : ZERO);
-    grime.setMatrixAt(idx, step >= GRIME_HIDE_AT ? ZERO : grimeAt[idx]);
+    // Grime shrinks as the work progresses rather than popping off.
+    const g = 1 - step / 10;
+    grime.setMatrixAt(idx, g <= 0 ? ZERO : m4.copy(grimeAt[idx]).multiply(scaleM.makeScale(g, 1, g)));
     shine.setMatrixAt(idx, solved ? shineAt[idx] : ZERO);
-    stepColor(step, col);
-    lamps.setColorAt(idx, col);
-    lamps.setMatrixAt(idx, m4.compose(lampAt[idx], q.identity(), tmp.setScalar(solved ? 1.5 : 1)));
-    // Unsolved glows stay small and dim so the green ones win the eye.
-    const k = solved ? 1 : 0.28 + step * 0.03;
-    glowCol.set([col.r * k, col.g * k, col.b * k], idx * 3);
-    for (let p = 0; p < PIP_COUNT; p++) pips.setColorAt(idx * PIP_COUNT + p, p < step ? col : PIP_OFF);
-    if (occupant) halos.setColorAt(idx, new THREE.Color(occColor ?? '#bfe6ff'));
-    else halos.setMatrixAt(idx, ZERO);
+    if (occupant) {
+      const c = new THREE.Color(occColor ?? '#bfe6ff');
+      halos.setColorAt(idx, c);
+      rings.setColorAt(idx, c);
+    } else {
+      halos.setMatrixAt(idx, ZERO);
+      rings.setMatrixAt(idx, ZERO);
+    }
+    beacon(idx);
     dirty.add(T);
     needFlush = true;
+  }
+
+  // Lamp, pole, pips and glow for one station, from its step and whether the
+  // camera is right on top of it.
+  function beacon(idx) {
+    const step = steps[idx];
+    const solved = step >= 10;
+    const hide = near[idx];
+    if (step === 0) col.copy(UNTOUCHED);
+    else stepColor(step, col);
+    lamps.setColorAt(idx, col);
+    lamps.setMatrixAt(idx, hide ? ZERO : m4.compose(lampAt[idx], q.identity(), tmp.setScalar(solved ? 1.5 : 1)));
+    poles.setMatrixAt(idx, hide ? ZERO : poleAt[idx]);
+    // Untouched stations don't glow at all; started ones glow faintly; clean ones shine.
+    const k = hide || step === 0 ? 0 : solved ? 1 : 0.22 + step * 0.03;
+    glowCol.set([col.r * k, col.g * k, col.b * k], idx * 3);
+    for (let p = 0; p < PIP_COUNT; p++) {
+      const i = idx * PIP_COUNT + p;
+      const lit = p < step && !hide;
+      pips.setMatrixAt(i, lit ? pipAt[i] : ZERO);
+      if (lit) pips.setColorAt(i, col);
+    }
   }
 
   function flush() {
     for (const T of dirty) for (const ms of [T.base, ...T.mess, T.clean, T.glow].filter(Boolean)) ms.instanceMatrix.needsUpdate = true;
     dirty.clear();
-    for (const m of [lamps, pips, halos, shine]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    for (const m of [halos, lamps, grime, shine]) m.instanceMatrix.needsUpdate = true;
+    for (const m of [lamps, pips, halos, rings, shine]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    for (const m of [halos, rings, lamps, poles, pips, grime, shine]) m.instanceMatrix.needsUpdate = true;
     glowGeo.attributes.color.needsUpdate = true;
   }
 
@@ -332,9 +374,20 @@ export function buildStations(scene) {
     steps,
     occ,
     lampAt,
-    update(t) {
+    update(t, camPos, keepIdx = -1) {
       const dt = Math.min(0.1, t - lastT);
       lastT = t;
+      if (camPos) {
+        for (let idx = 0; idx < N; idx++) {
+          const L = lampAt[idx];
+          const isNear = idx !== keepIdx && Math.abs(L.x - camPos.x) < NEAR_HIDE && Math.abs(L.z - camPos.z) < NEAR_HIDE && L.distanceTo(camPos) < NEAR_HIDE;
+          if (isNear !== near[idx]) {
+            near[idx] = isNear;
+            beacon(idx);
+            needFlush = true;
+          }
+        }
+      }
       // Occupied halos spin and bob; freshly solved lamps pop.
       for (let idx = 0; idx < N; idx++) {
         if (!occ[idx]) continue;
@@ -342,10 +395,17 @@ export function buildStations(scene) {
         const s = 1 + Math.sin(t * 5) * 0.08;
         m4.compose(tmp.set(L.x, L.y + 0.22 + Math.sin(t * 3) * 0.04, L.z), q.setFromAxisAngle(UP, t * 2), new THREE.Vector3(s, 1, s));
         halos.setMatrixAt(idx, m4);
+        const R = ringAt[idx];
+        const rs = 1 + (Math.sin(t * 3.2) * 0.5 + 0.5) * 0.25;
+        rings.setMatrixAt(idx, m4.compose(R, q.identity(), tmp.set(rs, 1, rs)));
         needFlush = true;
       }
       const now = performance.now();
       for (const [idx, t0] of pops) {
+        if (near[idx]) {
+          pops.delete(idx);
+          continue;
+        }
         const k = (now - t0) / 700;
         const s = k >= 1 ? 1.5 : 1.5 + Math.sin(k * Math.PI) * 1.4;
         lamps.setMatrixAt(idx, m4.compose(lampAt[idx], q.identity(), tmp.setScalar(s)));

@@ -171,7 +171,7 @@ function buildBody(color, seed) {
 
   // Eyes: big, glossy, slightly oval.
   const eyes = new THREE.Group();
-  eyes.position.set(0, cy - 0.015, 0);
+  eyes.position.set(0, cy - 0.035, 0);
   H.add(eyes);
   for (const side of [-1, 1]) {
     const eye = new THREE.Group();
@@ -181,7 +181,7 @@ function buildBody(color, seed) {
     eye.add(part(sphere(0.04, 14, 12), M.ink, { z: -0.026, y: -0.006, sy: 1.2, sz: 0.5, outline: false }));
     eye.add(part(sphere(0.013, 8, 6), M.white, { x: 0.012, y: 0.018, z: -0.048, outline: false }));
     eyes.add(eye);
-    const brow = part(capsule(0.013, 0.07), M.hair, { x: side * 0.1, y: cy + 0.085, z: -0.252, outline: false });
+    const brow = part(capsule(0.013, 0.07), M.hair, { x: side * 0.1, y: cy + 0.068, z: -0.25, outline: false });
     brow.rotation.z = Math.PI / 2 + side * 0.12;
     H.add(brow);
   }
@@ -189,7 +189,7 @@ function buildBody(color, seed) {
 
   // Smile.
   const smile = new THREE.Mesh(geo('smile', () => new THREE.TorusGeometry(0.068, 0.013, 6, 18, Math.PI)), M.mouth);
-  smile.position.set(0, cy - 0.125, -0.232);
+  smile.position.set(0, cy - 0.14, -0.226);
   smile.rotation.set(-0.45, 0, Math.PI);
   H.add(smile);
 
@@ -206,11 +206,11 @@ function buildBody(color, seed) {
   const dome = geo('capDome', () => new THREE.SphereGeometry(capR, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2));
   H.add(part(dome, M.suit, { y: capY, sy: capSy }));
   const brim = part(geo('brim', () => new THREE.CylinderGeometry(0.17, 0.18, 0.024, 28)), M.suitDark, {
-    y: capY + 0.005,
-    z: -0.215,
-    sz: 1.1,
+    y: capY + 0.02,
+    z: -0.2,
+    sz: 0.95,
   });
-  brim.rotation.x = 0.12;
+  brim.rotation.x = 0.3; // tipped up so the eyes show from behind and above
   H.add(brim);
   H.add(part(sphere(0.028, 10, 8), M.suitDark, { y: capY + capR * capSy }));
 

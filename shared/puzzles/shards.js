@@ -120,7 +120,8 @@ export function generate(seed, tier) {
   }
 
   // Scatter the shards across the right-hand side of the table.
-  const pos = pieces.map((p) => scatter(r, p, cfg.rotate));
+  const cells = scatterCells(r, pieces.length);
+  const pos = pieces.map((p, i) => scatter(r, p, cfg.rotate, cells[i]));
   return {
     tier,
     shape: shapeName,
@@ -134,11 +135,25 @@ export function generate(seed, tier) {
   };
 }
 
-function scatter(r, p, rotate) {
-  const { w: W, h: H } = BOARD;
-  // Offset so the piece's centroid lands on the right-hand side of the table.
-  const x = round(r.float(470, W - 80) - p.cx);
-  const y = round(r.float(80, H - 80) - p.cy);
+// A shuffled, jittered grid over the right-hand side of the table, one cell
+// per shard, so loose shards start apart instead of piled on each other.
+const SCATTER = { minX: 480, maxX: BOARD.w - 70, minY: 70, maxY: BOARD.h - 70 };
+function scatterCells(r, n) {
+  const w = SCATTER.maxX - SCATTER.minX;
+  const h = SCATTER.maxY - SCATTER.minY;
+  const cols = Math.max(1, Math.round(Math.sqrt((n * w) / h)));
+  const rows = Math.ceil(n / cols);
+  const cw = w / cols;
+  const ch = h / rows;
+  const cells = [];
+  for (let a = 0; a < rows; a++) for (let b = 0; b < cols; b++) cells.push({ x: SCATTER.minX + (b + 0.5) * cw, y: SCATTER.minY + (a + 0.5) * ch, jx: cw * 0.18, jy: ch * 0.18 });
+  return r.shuffle(cells);
+}
+
+function scatter(r, p, rotate, c) {
+  // Offset so the piece's centroid lands in its cell.
+  const x = round(c.x + r.float(-c.jx, c.jx) - p.cx);
+  const y = round(c.y + r.float(-c.jy, c.jy) - p.cy);
   return { x, y, rot: rotate ? r.int(4) * 90 : 0, lock: false };
 }
 
