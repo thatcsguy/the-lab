@@ -32,6 +32,8 @@ export function buildLayout(L) {
     stations,
     cabinets: m.cabinets,
     itemSpots: m.itemSpots,
+    bookcases: m.bookcases,
+    bookSpots: m.bookSpots,
     clutter: m.clutter,
     soft: m.soft,
     decor: m.decor,
@@ -44,6 +46,8 @@ export function buildLayout(L) {
         stations.map((s) => [s.id, s.type, s.tier, r3(s.x), r3(s.z), r3(s.ry)]),
         m.cabinets.map((c) => [c.id, c.tier, r3(c.x), r3(c.z)]),
         m.itemSpots.map((s) => [r3(s.x), r3(s.z)]),
+        m.bookcases.map((c) => [c.id, r3(c.x), r3(c.z)]),
+        m.bookSpots.map((s) => [r3(s.x), r3(s.z), s.n]),
       ]),
     ),
   };

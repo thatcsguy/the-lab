@@ -54,6 +54,7 @@ export class Controls {
       'wheel',
       (e) => {
         e.preventDefault();
+        if (!this.enabled) return;
         this.distance = clamp(this.distance * (e.deltaY > 0 ? 1.1 : 1 / 1.1), ZOOM_MIN, ZOOM_MAX);
       },
       { passive: false },

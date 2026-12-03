@@ -10,6 +10,11 @@ import { buildItems } from './items.js';
 import { buildCabinets } from './filing.js';
 import { CabinetView } from './cabinet-view.js';
 import { slotCount } from '/shared/filing/cabinet.js';
+import { buildBooks, CASE_SLOTS } from './books.js';
+import { buildLibrary } from './library.js';
+import { ShelfView, ReadView } from './shelf-view.js';
+import { STACK_MAX } from '/shared/library/shelf.js';
+import { BOOKS } from '/shared/library/catalogue.js';
 import {
   NET,
   ALARM_BUTTON,
@@ -72,6 +77,10 @@ const TAKE_REACH = 1.6;
 const CAB_REACH = 1.6;
 let fil = null; // { data, items, cabinets, view, state: [], slots: [[]], holders: Map }
 
+// The Reading Room (set up from the welcome message).
+const CASE_REACH = 1.6;
+let lib = null; // { books, room, state: [], slots: [[]], stacks: Map(pid -> [b]), sel, pre: Set, shelf, read }
+
 const ui = new StationView({
   scene: lab.scene,
   camera,
@@ -121,6 +130,7 @@ const net = new Net({
       refreshProgress();
     }
     if (msg.filing && !fil) initFiling(msg.filing);
+    if (msg.library && !lib) initLibrary(msg.library);
     updateRoster();
     dev.onWelcome();
   },
@@ -216,7 +226,20 @@ const net = new Net({
     for (const c of cabs) refreshCab(c);
     refreshProgress([]);
   },
+  lib(msg) {
+    if (lib) onLibUpdate(msg);
+  },
   event(msg) {
+    if (msg.kind === 'lib.done') {
+      avatarOf(msg.by)?.showEmote('cheer', performance.now());
+      const cab = BUILT.bookcases[msg.data.c];
+      if (cab) {
+        lib?.room.shine(msg.data.c);
+        const col = new THREE.Color('#ffcf6b');
+        for (const fx of [-0.35, 0, 0.35]) stations.celebrateAt(cab.x + Math.cos(cab.ry) * fx * cab.w, cab.h * 0.75, cab.z - Math.sin(cab.ry) * fx * cab.w, col, 30, 0.5);
+      }
+      return;
+    }
     if (msg.kind === 'fil.done') {
       avatarOf(msg.by)?.showEmote('cheer', performance.now());
       const cab = BUILT.cabinets[msg.data.c];
@@ -284,7 +307,9 @@ function refreshProgress(changed = null) {
   }
   const fil = filingProgress();
   if (fil.total) jobs.fil = { solved: fil.shelved, count: fil.total };
-  const total = (sum + 0.5 * fil.shelved) / (STATIONS.length + 0.5 * fil.total);
+  const lp = libraryProgress();
+  if (lp.total) jobs.lib = { solved: lp.shelved, count: lp.total };
+  const total = (sum + 0.5 * fil.shelved + 0.25 * lp.shelved) / (STATIONS.length + 0.5 * fil.total + 0.25 * lp.total);
   lab.setProgress({ total, jobs, crew: (me.id != null ? 1 : 0) + remotes.size });
   lab.setLocal(stations.steps, changed);
 }
@@ -298,6 +323,186 @@ function filingProgress() {
     if (st[0] === 2) shelved++;
   });
   return { shelved, total };
+}
+
+// ---- The Reading Room ------------------------------------------------------------
+
+const HOME = BOOKS.map(() => null);
+CASE_SLOTS.forEach((slots, c) => slots.forEach((sl, s) => sl.home >= 0 && (HOME[sl.home] = { c, s })));
+const isHome = (b, c, s) => !!HOME[b] && HOME[b].c === c && HOME[b].s === s;
+const myStack = () => lib?.stacks.get(me.id) ?? [];
+
+function libraryProgress() {
+  if (!lib) return { shelved: 0, total: 0 };
+  let shelved = 0;
+  let total = 0;
+  lib.state.forEach((st, b) => {
+    if (lib.pre.has(b)) return;
+    total++;
+    if (st[0] === 2 && isHome(b, st[1], st[2])) shelved++;
+  });
+  return { shelved, total };
+}
+
+function initLibrary(data) {
+  const books = buildBooks(lab.scene, { anchorOf: (pid) => avatarOf(pid)?.handAnchor });
+  const room = buildLibrary(lab.scene);
+  lib = {
+    books,
+    room,
+    state: [],
+    slots: CASE_SLOTS.map((l) => new Array(l.length).fill(-1)),
+    stacks: new Map(),
+    sel: -1,
+    pre: new Set(data.pre),
+  };
+  const api = {
+    myStack,
+    sel: () => lib.sel,
+    select: (b) => (lib.sel = b),
+    slots: (c) => lib.slots[c],
+    isHome,
+    slotOf: (b) => (lib.state[b]?.[0] === 2 ? lib.state[b][2] : -1),
+  };
+  lib.shelf = new ShelfView({ camera, canvas, books, lib: api, send: (m) => net.send(m), onClose: () => leaveLibView() });
+  lib.read = new ReadView({ camera, canvas, books, lib: api, me, onClose: () => leaveLibView() });
+  data.st.forEach((st, b) => applyBook(b, st, 'snap'));
+  rebuildStacks();
+  CASE_SLOTS.forEach((_, c) => refreshCase(c));
+}
+
+function applyBook(b, st, how, from) {
+  const prev = lib.state[b];
+  if (prev?.[0] === 2 && lib.slots[prev[1]][prev[2]] === b) lib.slots[prev[1]][prev[2]] = -1;
+  lib.state[b] = st;
+  if (st[0] === 2) lib.slots[st[1]][st[2]] = b;
+  if (st[0] !== 1) lib.books.setHidden(b, false);
+  lib.books.setState(b, st, how, from);
+}
+
+function rebuildStacks() {
+  lib.stacks.clear();
+  lib.state.forEach((st, b) => {
+    if (st[0] !== 1) return;
+    if (!lib.stacks.has(st[1])) lib.stacks.set(st[1], []);
+    lib.stacks.get(st[1])[st[2]] = b;
+  });
+  for (const [pid, list] of lib.stacks) lib.stacks.set(pid, list.filter((b) => b != null));
+  const mine = myStack();
+  if (!mine.includes(lib.sel)) lib.sel = mine.length ? mine[mine.length - 1] : -1;
+}
+
+function onLibUpdate(msg) {
+  if (msg.err) {
+    // Someone beat you to that gap: the book stays in your hands.
+    lib.shelf.pending = -1;
+    lib.shelf.pick();
+    return;
+  }
+  const fx = new Map((msg.fx ?? []).map((f) => [f[0], f]));
+  const cases = new Set();
+  const hero = lib.books.hero;
+  for (const [b, ...st] of msg.u) {
+    const prev = lib.state[b];
+    if (prev?.[0] === 2) cases.add(prev[1]);
+    if (st[0] === 2) cases.add(st[1]);
+    let from = null;
+    // Your own placement leaves from where you were holding it.
+    if (st[0] === 2 && prev?.[0] === 1 && prev[1] === me.id && hero.book === b && hero.mesh.visible) {
+      from = { pos: hero.mesh.position.clone(), quat: hero.mesh.quaternion.clone() };
+      hero.show(-1);
+    }
+    // A book you just pulled off a shelf comes into your hand, held up.
+    const pulled = st[0] === 1 && st[1] === me.id && prev?.[0] === 2;
+    const pose = pulled ? lib.books.poseOf(b) : null;
+    applyBook(b, st, 'glide', from);
+    if (pulled) {
+      lib.sel = b;
+      lib.shelf.heroFrom(pose);
+    }
+    const f = fx.get(b);
+    if (f && f[1] !== 'none') lib.books.glint(b, f[1]);
+  }
+  rebuildStacks();
+  for (const c of cases) refreshCase(c);
+  if (lib.shelf.isOpen) for (const [b] of msg.u) lib.shelf.changed(b);
+  if (lib.read.isOpen) lib.read.changed();
+  refreshProgress([]);
+}
+
+function refreshCase(c) {
+  const slots = CASE_SLOTS[c];
+  if (BUILT.bookcases[c].kind === 'trolley') return;
+  const rows = new Map();
+  slots.forEach((sl, s) => {
+    const ok = lib.slots[c][s] === sl.home;
+    rows.set(sl.row, (rows.get(sl.row) ?? true) && ok);
+  });
+  let all = true;
+  for (const [r, ok] of rows) {
+    lib.room.setRow(c, r, ok);
+    all &&= ok;
+  }
+  lib.room.setDone(c, all);
+  lib.doneCases ??= new Set();
+  if (all) lib.doneCases.add(c);
+  else lib.doneCases.delete(c);
+  // Every bookcase finished: the whole room lights up.
+  const fields = BUILT.bookcases.filter((cb) => cb.kind !== 'trolley').length;
+  const finale = lib.doneCases.size === fields;
+  if (finale !== !!lib.finale) {
+    lib.finale = finale;
+    lib.room.finale(finale);
+  }
+}
+
+function nearestCase(needFacing) {
+  if (!lib) return -1;
+  let best = -1;
+  let bd = CASE_REACH;
+  for (const c of BUILT.bookcases) {
+    const d = Math.hypot(me.x - c.stand.x, me.z - c.stand.z);
+    if (d > bd) continue;
+    if (needFacing) {
+      const dx = c.x - me.x;
+      const dz = c.z - me.z;
+      const l = Math.hypot(dx, dz) || 1;
+      if ((-Math.sin(me.yaw) * dx - Math.cos(me.yaw) * dz) / l < 0.3) continue;
+    }
+    bd = d;
+    best = c.idx;
+  }
+  return best;
+}
+
+function enterShelf(c) {
+  const cab = BUILT.bookcases[c];
+  activeView = lib.shelf;
+  controls.enabled = false;
+  controls.left = controls.right = false;
+  controls.unlockPointer();
+  walkTo = { ...cab.stand };
+  camMode.target = 1;
+  lib.books.setFocus(-1);
+  lib.shelf.open(c);
+}
+
+function enterRead() {
+  activeView = lib.read;
+  controls.enabled = false;
+  controls.left = controls.right = false;
+  controls.unlockPointer();
+  walkTo = null;
+  camMode.target = 1;
+  lib.books.setFocus(-1);
+  lib.read.open();
+}
+
+function leaveLibView() {
+  walkTo = null;
+  controls.camYaw = me.yaw;
+  camMode.target = 0;
+  controls.enabled = true;
 }
 
 // ---- The Doctor's Filing System -------------------------------------------------
@@ -386,17 +591,35 @@ function leaveCabinet() {
 
 // What F would do right now, standing where you are.
 function fAction(near, nearButton) {
-  if (!fil) return near && stations.steps[near.idx] < 10 ? { kind: 'station', s: near } : nearButton ? { kind: 'button' } : null;
-  if (me.holding >= 0) {
+  if (fil && me.holding >= 0) {
     const c = nearestCabinet(true);
     return c >= 0 ? { kind: 'cab', c } : { kind: 'drop' };
   }
-  const nearStand = near && Math.hypot(me.x - near.stand.x, me.z - near.stand.z) < 1.0 && stations.steps[near.idx] < 10;
+  const carried = myStack().length;
+  if (carried) {
+    // A pile at your feet beats a bookcase further off; otherwise the case.
+    const c = nearestCase(true);
+    const b = carried < STACK_MAX ? lib.books.nearestLoose(me.x, me.z, me.yaw, TAKE_REACH) : -1;
+    const dB = b >= 0 ? Math.hypot(lib.state[b][1] - me.x, lib.state[b][3] - me.z) : Infinity;
+    const dC = c >= 0 ? Math.hypot(BUILT.bookcases[c].stand.x - me.x, BUILT.bookcases[c].stand.z - me.z) : Infinity;
+    if (b >= 0 && dB < dC) return { kind: 'btake', b };
+    if (c >= 0) return { kind: 'case', c };
+    return { kind: 'read' };
+  }
+  const workable = near && stations.steps[near.idx] < 10;
+  const nearStand = workable && Math.hypot(me.x - near.stand.x, me.z - near.stand.z) < 1.0;
   if (nearStand) return { kind: 'station', s: near };
-  const it = fil.items.nearestLoose(me.x, me.z, me.yaw, TAKE_REACH);
+  // Whichever loose thing is nearer: a bit of glassware or a book.
+  const it = fil ? fil.items.nearestLoose(me.x, me.z, me.yaw, TAKE_REACH) : -1;
+  const bk = lib ? lib.books.nearestLoose(me.x, me.z, me.yaw, TAKE_REACH) : -1;
+  const dIt = it >= 0 ? Math.hypot(fil.state[it][1] - me.x, fil.state[it][3] - me.z) : Infinity;
+  const dBk = bk >= 0 ? Math.hypot(lib.state[bk][1] - me.x, lib.state[bk][3] - me.z) : Infinity;
+  if (bk >= 0 && dBk <= dIt) return { kind: 'btake', b: bk };
   if (it >= 0) return { kind: 'take', i: it };
-  if (near && stations.steps[near.idx] < 10) return { kind: 'station', s: near };
-  const c = nearestCabinet(false);
+  if (workable) return { kind: 'station', s: near };
+  const cs = nearestCase(true);
+  if (cs >= 0) return { kind: 'case', c: cs };
+  const c = fil ? nearestCabinet(false) : -1;
   if (c >= 0) return { kind: 'cab', c };
   if (nearButton) return { kind: 'button' };
   return null;
@@ -480,7 +703,16 @@ try {
 } catch {}
 function updateCue(act) {
   fil?.items.setFocus(act?.kind === 'take' && camMode.k < 0.05 ? act.i : -1);
-  if (ui.isOpen || fil?.view.isOpen || camMode.k > 0.05 || !act) return stations.setCue(null);
+  lib?.books.setFocus(act?.kind === 'btake' && camMode.k < 0.05 ? act.b : -1);
+  if (ui.isOpen || fil?.view.isOpen || lib?.shelf.isOpen || lib?.read.isOpen || camMode.k > 0.05 || !act) return stations.setCue(null);
+  if (act.kind === 'btake' && takeSeen < 3) {
+    const st = lib.state[act.b];
+    return stations.setCue(cuePos.set(st[1], st[2] + 0.55, st[3]));
+  }
+  if (act.kind === 'case' && myStack().length && takeSeen < 4) {
+    const cab = BUILT.bookcases[act.c];
+    return stations.setCue(cuePos.set(cab.x, cab.h + 0.35, cab.z));
+  }
   if (act.kind === 'station' && fSeen < 3 && !stations.occ[act.s.idx]) {
     return stations.setCue(cuePos.set(act.s.x, CUE_TOP[act.s.type] ?? 1.5, act.s.z));
   }
@@ -688,11 +920,12 @@ function frame() {
     me.avatar.root.position.set(me.x, me.y, me.z);
     me.avatar.root.rotation.y = me.yaw;
     me.motion ??= { speed: 0 };
-    me.avatar.animate(dt, motionFor(me.motion, prev, me, dt, me.station != null && !walkTo, me.holding >= 0), now);
+    me.avatar.animate(dt, motionFor(me.motion, prev, me, dt, me.station != null && !walkTo, me.holding >= 0 || myStack().length > 0), now);
 
     const near = me.station == null ? nearestStation() : null;
     const nearButton = Math.hypot(me.x - ALARM_BUTTON.x, me.z - ALARM_BUTTON.z) < ALARM_BUTTON.reach;
-    const act = ui.isOpen || fil?.view.isOpen ? null : fAction(near, nearButton);
+    const inLib = lib?.shelf.isOpen || lib?.read.isOpen;
+    const act = ui.isOpen || fil?.view.isOpen || inLib ? null : fAction(near, nearButton);
     updateCue(act);
     for (const code of controls.takePressed()) {
       if (ui.isOpen) {
@@ -702,6 +935,14 @@ function frame() {
       }
       if (fil?.view.isOpen) {
         if (EXIT_KEYS.has(code)) fil.view.close('user');
+        continue;
+      }
+      if (lib?.shelf.isOpen) {
+        if (EXIT_KEYS.has(code)) lib.shelf.close('user');
+        continue;
+      }
+      if (lib?.read.isOpen) {
+        if (EXIT_KEYS.has(code)) lib.read.close('user');
         continue;
       }
       if (code === 'KeyF' && act) {
@@ -714,6 +955,13 @@ function frame() {
           } catch {}
         } else if (act.kind === 'drop') net.send({ t: 'event', kind: 'fil.drop' });
         else if (act.kind === 'cab') enterCabinet(act.c);
+        else if (act.kind === 'btake') {
+          net.send({ t: 'event', kind: 'lib.take', data: { b: act.b } });
+          try {
+            localStorage.setItem('lab.takeSeen', String(++takeSeen));
+          } catch {}
+        } else if (act.kind === 'case') enterShelf(act.c);
+        else if (act.kind === 'read') enterRead();
       }
       if (code === 'Digit1') net.send({ t: 'event', kind: 'emote', data: { emote: 'wave' } });
       if (code === 'Digit2') net.send({ t: 'event', kind: 'emote', data: { emote: 'cheer' } });
@@ -727,7 +975,7 @@ function frame() {
     r.avatar.root.position.set(s.x, s.y, s.z);
     r.avatar.root.rotation.y = s.yaw;
     r.motion ??= { speed: 0 };
-    r.avatar.animate(dt, motionFor(r.motion, r.last, s, dt, workingAt.has(id), !!fil?.holders.has(id)), now);
+    r.avatar.animate(dt, motionFor(r.motion, r.last, s, dt, workingAt.has(id), !!fil?.holders.has(id) || (lib?.stacks.get(id)?.length ?? 0) > 0), now);
     r.last = { x: s.x, z: s.z };
   }
 
@@ -737,8 +985,17 @@ function frame() {
     fil.items.update(dt);
     fil.cabinets.update(dt);
   }
+  if (lib) {
+    lib.books.update(dt);
+    lib.room.update(dt);
+  }
   lab.update(t, dt, camera.position);
   updateCamera(dt);
+  if (lib) {
+    camera.updateMatrixWorld();
+    lib.shelf.afterCamera(dt);
+    lib.read.afterCamera(dt);
+  }
   stations.update(t, camera.position, -1);
   renderer.render(lab.scene, camera);
   requestAnimationFrame(frame);
@@ -746,4 +1003,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // Handy for debugging from the console.
-window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, BUILT, LAYOUT, renderer, camera, camMode, get fil() { return fil; }, openCab: (c) => enterCabinet(c) };
+window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, BUILT, LAYOUT, renderer, camera, camMode, get fil() { return fil; }, get lib() { return lib; }, openCab: (c) => enterCabinet(c), openShelf: (c) => enterShelf(c), openRead: () => enterRead(), HOME, myStack };

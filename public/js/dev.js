@@ -6,6 +6,9 @@
 //   ?file=60             shelve 60 random loose filing items where they belong
 //   ?cab=cab-03          join in front of that filing cabinet (&open=1 opens it)
 //   ?item=12             join next to loose item 12 (&hold=1 picks it up)
+//   ?lib=80              shelve 80 random loose books where they belong
+//   ?case=case-chem      join in front of that bookcase (or trolley-1)
+//   ?book=12&hold=1      join next to loose book 12 (and pick it up)
 //   ?hud=0               no-op (there is no HUD any more); kept so old URLs work
 // From the console: lab.dev.goto('pat-004'), lab.dev.open('shd-010'),
 // lab.dev.solve(50, 20), lab.dev.reset(), lab.dev.overviewOn(true),
@@ -49,6 +52,21 @@ export function setupDev({ net, me, lab, params }) {
       net.send({ t: 'event', kind: 'dev.teleport', data: { x: st[1] + 0.6, z: st[3], yaw: Math.PI / 2 } });
       return true;
     },
+    lib(n = 0, seed = 1) {
+      net.send({ t: 'event', kind: 'dev.lib', data: { n, seed } });
+    },
+    gotoCase(id) {
+      const c = BUILT.bookcases.find((c) => c.id === id);
+      if (!c) return false;
+      net.send({ t: 'event', kind: 'dev.teleport', data: { x: c.stand.x, z: c.stand.z, yaw: c.stand.yaw } });
+      return true;
+    },
+    gotoBook(b) {
+      const st = window.lab.lib?.state[b];
+      if (!st || st[0] !== 0) return false;
+      net.send({ t: 'event', kind: 'dev.teleport', data: { x: st[1] + 0.7, z: st[3], yaw: Math.PI / 2 } });
+      return true;
+    },
     // Asks the server where the held item belongs; the reply lands in dev.lastAnswer.
     answer() {
       dev.lastAnswer = null;
@@ -66,6 +84,15 @@ export function setupDev({ net, me, lab, params }) {
       if (solve || partial) dev.solve(solve, partial, Number(params.get('seed')) || 1);
       const file = Number(params.get('file')) || 0;
       if (file) dev.file(file);
+      const libN = Number(params.get('lib')) || 0;
+      if (libN) dev.lib(libN);
+      const cs = params.get('case');
+      if (cs) dev.gotoCase(cs);
+      const book = params.get('book');
+      if (book != null) {
+        setTimeout(() => dev.gotoBook(Number(book)), 200);
+        if (params.get('hold') === '1') setTimeout(() => net.send({ t: 'event', kind: 'lib.take', data: { b: Number(book) } }), 600);
+      }
       const cab = params.get('cab');
       if (cab) dev.gotoCab(cab);
       const item = params.get('item');

@@ -4,6 +4,7 @@ import { encode, decode } from '../shared/protocol.js';
 import { eventHandlers, initialWorld } from './events.js';
 import { StationManager } from './stations.js';
 import { FilingManager } from './filing.js';
+import { LibraryManager } from './library.js';
 
 const MAX_NAME = 20;
 const EVENTS_PER_SEC = 10;
@@ -49,8 +50,17 @@ export class GameServer {
       onChange: () => this.stations.scheduleSave(),
     });
     this.filing.load(this.stations.loaded?.filing);
-    this.stations.saveExtra = () => ({ filing: this.filing.serialize(this.players) });
+    this.library = new LibraryManager({
+      send: (player, msg) => this.send(player.ws, msg),
+      broadcast: (msg) => this.broadcast(msg),
+      log: this.log,
+      onChange: () => this.stations.scheduleSave(),
+      players: this.players,
+    });
+    this.library.load(this.stations.loaded?.library);
+    this.stations.saveExtra = () => ({ filing: this.filing.serialize(this.players), library: this.library.serialize(this.players) });
     this.ctx.filing = this.filing;
+    this.ctx.library = this.library;
 
     wss.on('connection', (ws) => this.onConnection(ws));
     this.snapTimer = setInterval(() => this.sendSnapshot(), 1000 / NET.snapHz);
@@ -103,6 +113,7 @@ export class GameServer {
       eventBudgetAt: Date.now(),
       station: null,
       holding: null,
+      books: [],
     };
     this.players.set(id, player);
     this.send(ws, {
@@ -113,6 +124,7 @@ export class GameServer {
       world: this.world,
       stations: this.stations.summary(),
       filing: this.filing.summary(),
+      library: this.library.summary(),
     });
     this.broadcast({ t: 'join', player: info(player) }, id);
     this.dirty = true;
@@ -123,6 +135,7 @@ export class GameServer {
   removePlayer(player) {
     this.stations.release(player);
     this.filing.onLeave(player);
+    this.library.onLeave(player);
     this.players.delete(player.id);
     this.broadcast({ t: 'leave', id: player.id });
     this.log(`[leave] #${player.id} ${player.name} (${this.players.size} online)`);
@@ -170,6 +183,7 @@ export class GameServer {
   sendSnapshot() {
     this.stations.flush();
     this.filing.flush();
+    this.library.flush();
     if (!this.dirty || this.players.size === 0) return;
     this.dirty = false;
     const p = [];

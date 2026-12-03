@@ -74,7 +74,7 @@ export class FilingManager {
 
   take(player, i) {
     const st = this.state[i];
-    if (!st || st[0] !== 0 || player.holding != null || player.station != null) return;
+    if (!st || st[0] !== 0 || player.holding != null || player.books?.length || player.station != null) return;
     if (Math.hypot(player.x - st[1], player.z - st[3]) > TAKE_REACH + SLACK) return;
     player.holding = i;
     this.set(i, [1, player.id]);

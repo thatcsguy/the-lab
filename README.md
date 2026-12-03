@@ -28,6 +28,27 @@ cabinet, press <kbd>F</kbd> facing the cabinet and point at a compartment: the i
 first free slot. Click. If it's right it stays; if not, the cabinet spits it back onto the floor.
 Any number of people can shelve into the same cabinet. <kbd>F</kbd> anywhere else puts it down.
 
+**The Reading Room** is the Doctor's library, walled off in the south-east corner. About 250 of
+his books (310 in all, in 63 series) are scattered over the lab in piles: under benches, on crates,
+on the reading tables. Twelve walnut bookcases along the shelf wall each hold one field, six of
+them respectable (Chemistry, Physics, Astronomy, Botany, Anatomy, Geology) and six of them why he
+lost his university post (Reanimation, Alchemy, Cryptozoology, Galvanism, Mesmerism, Infernal
+Engineering), with a brass plaque on each. A thirteenth little case holds what he borrowed from
+the village library and never returned. Every series has one shelf, volumes in order, and one
+volume of each is already in place.
+
+The only clues are the books themselves: title, volume, subtitle, cover. Easy series wear their
+field's emblem (the same pictogram as the plaque); others have their own picture; the hard ones
+have titles that could belong to another field, so you read the subtitles.
+
+<kbd>F</kbd> on a pile lifts its top book into your arms (up to 8). <kbd>F</kbd> with books and
+nothing in front of you holds them up to read (click or scroll for the next). <kbd>F</kbd> at a
+bookcase or one of the two staging trolleys moves you in front of it: point at a gap and the book
+you're holding slides in for a look, click to leave it there; click a book on the shelf to take it
+back. Nothing is ever refused. A book in its exact place glints gold and stays put; one in the right
+bookcase but the wrong place glints faintly; anywhere else it just sits there. A finished series
+lights its shelf lamp, and a finished bookcase loses its cobwebs.
+
 ## Run it locally
 
 You need Node.js 20 or newer.
@@ -62,11 +83,15 @@ Dev commands are on unless `LAB_DEV=0` or `NODE_ENV=production`.
 | `?file=60` | Shelve 60 random loose glassware items where they belong |
 | `?cab=cab-03` | Join in front of that filing cabinet |
 | `?item=42&hold=1` | Join next to loose item 42 (and pick it up) |
+| `?lib=80` | Shelve 80 random loose books where they belong |
+| `?case=case-chem` | Join in front of that bookcase (`trolley-1`, `case-overdue` too) |
+| `?book=12&hold=1` | Join next to loose book 12 (and pick it up) |
 | `?hud=0` | No-op (there is no HUD any more) |
 
 From the browser console: `lab.dev.goto('pat-004')`, `lab.dev.open('shd-010')`,
 `lab.dev.solve(50, 20)`, `lab.dev.reset()`, `lab.dev.overviewOn(true)`, `lab.dev.file(40)`,
-`lab.dev.gotoCab('cab-01')`, `lab.dev.gotoItem(42)`, `lab.dev.answer()` (where the held item goes).
+`lab.dev.gotoCab('cab-01')`, `lab.dev.gotoItem(42)`, `lab.dev.answer()` (where the held item goes),
+`lab.dev.lib(100)`, `lab.dev.gotoCase('case-astro')`, `lab.dev.gotoBook(12)`, `lab.HOME[b]` (where book b belongs).
 
 ## Controls
 

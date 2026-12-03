@@ -10,6 +10,8 @@ import { rng, hashString } from '../rng.js';
 import { Grid, flood } from './grid.js';
 import { TEMPLATES, pinwheel, standFor } from './templates.js';
 import { CAB_DIMS, CAB_STAND } from '../filing/cabinet.js';
+import { CASE_DIMS, CASE_STAND } from '../library/shelf.js';
+import { FIELDS, BOOKS, SERIES } from '../library/catalogue.js';
 
 const PLAYER_PAD = 0.4; // player radius plus a little slack
 const SPAWN_CLEAR = 4.5;
@@ -80,7 +82,7 @@ export function generateMess(L) {
   };
 
   // ---- 1. Hub walls, hub props, landmarks ---------------------------------
-  for (const w of L.walls) {
+  const addWall = (w, prefix) => {
     const along = w.x === undefined ? 'x' : 'z';
     const fixed = along === 'x' ? w.z : w.x;
     const gaps = [...(w.doors ?? [])].sort((a, b) => a - b).map((c) => [c - w.doorWidth / 2, c + w.doorWidth / 2]);
@@ -95,7 +97,7 @@ export function generateMess(L) {
       const len = b - a;
       const mid = (a + b) / 2;
       addFurn({
-        id: `wall-${furniture.length}`,
+        id: `${prefix}-${furniture.length}`,
         type: 'wall',
         x: along === 'x' ? mid : fixed,
         z: along === 'x' ? fixed : mid,
@@ -104,7 +106,8 @@ export function generateMess(L) {
         h: L.wallHeight,
       });
     }
-  }
+  };
+  for (const w of L.walls) addWall(w, 'wall');
   for (const p of L.props ?? []) addFurn({ ...p });
 
   const LM = L.landmarks;
@@ -118,6 +121,30 @@ export function generateMess(L) {
   // Keep the kiln's pinwheel spot clear until the clusters go down.
   const kilnPad = { x: LM.kiln.x, z: LM.kiln.z, w: 6, d: 6 };
   grid.mark(resv, kilnPad);
+
+  // ---- 1b. The Reading Room ------------------------------------------------
+  const bookcases = [];
+  const libRoom = L.library.rect;
+  {
+    const LIB = L.library;
+    for (const w of LIB.walls) addWall(w, 'libwall');
+    const addCase = (spec, x, z, ry) => {
+      const D = CASE_DIMS[spec.kind];
+      const k = D.d / 2 + CASE_STAND;
+      const id = spec.kind === 'trolley' ? `trolley-${bookcases.length + 1}` : `case-${FIELDS[spec.field].id}`;
+      const c = { id, idx: bookcases.length, ...spec, x, z, ry, w: D.w, d: D.d, h: D.h, stand: { x: x + Math.sin(ry) * k, z: z + Math.cos(ry) * k, yaw: ry } };
+      bookcases.push(c);
+      addFurn({ id, type: spec.kind === 'trolley' ? 'trolley' : 'bookcase', x, z, w: D.w, d: D.d, h: D.h, ry, render: false });
+    };
+    const fields = FIELDS.map((f, i) => i).filter((i) => !FIELDS[i].overdue);
+    fields.forEach((f, i) => addCase({ kind: 'field', field: f }, LIB.shelfWall.x0 + i * LIB.shelfWall.pitch, LIB.shelfWall.z - 0.13 - CASE_DIMS.field.d / 2, Math.PI));
+    const od = FIELDS.findIndex((f) => f.overdue);
+    addCase({ kind: 'overdue', field: od }, LIB.overdue.x - 0.13 - CASE_DIMS.overdue.d / 2, LIB.overdue.z, -Math.PI / 2);
+    for (const t of LIB.trolleys) addCase({ kind: 'trolley' }, t.x, t.z, t.ry);
+    for (const [i, t] of LIB.tables.entries()) addFurn({ id: `readtable-${i}`, type: 'readingTable', x: t.x, z: t.z, w: t.w, d: t.d, h: 0.78, render: false });
+    // Nothing else gets built in here.
+    grid.mark(resv, { x: (libRoom.minX + libRoom.maxX) / 2, z: (libRoom.minZ + libRoom.maxZ) / 2, w: libRoom.maxX - libRoom.minX, d: libRoom.maxZ - libRoom.minZ }, 0.4);
+  }
 
   // ---- 2. Baffles and shelf runs -------------------------------------------
   {
@@ -444,7 +471,7 @@ export function generateMess(L) {
       const blocked = grid.layer();
       for (const f of colliderRects()) grid.mark(blocked, f, PLAYER_PAD);
       reach = flood(grid, blocked, spawn.x, spawn.z);
-      const stuck = [...stations.map((s) => s.stand), ...cabinets.map((c) => c.stand)].filter((p) => !reach[grid.idx(p.x, p.z)]);
+      const stuck = [...stations.map((s) => s.stand), ...cabinets.map((c) => c.stand), ...bookcases.map((c) => c.stand)].filter((p) => !reach[grid.idx(p.x, p.z)]);
       if (!stuck.length) break;
       if (attempt >= 40) throw new Error(`layout: ${stuck.length} stand points unreachable`);
       // Knock out the junk nearest the first stuck stand and try again.
@@ -504,6 +531,54 @@ export function generateMess(L) {
     r.shuffle(itemSpots);
   }
 
+  // ---- 7b. Book piles: the Doctor's library, all over the floor ---------------------
+  const bookSpots = [];
+  {
+    const r = S('books');
+    const LIB = L.library;
+    const tables = furniture.filter((f) => f.type === 'readingTable');
+    for (const p of LIB.piles) {
+      const t = p.on !== undefined ? tables[p.on] : null;
+      bookSpots.push({ x: p.x, y: t ? t.h : 0, z: p.z, ry: r() * Math.PI * 2, n: p.n });
+    }
+    const loose = BOOKS.length - SERIES.filter((x) => x.tier !== 'hard').length; // one volume of each easy/medium series starts shelved
+    let have = bookSpots.reduce((a, s) => a + s.n, 0);
+    const sizes = Object.entries(LIB.pileSizes).map(([k, w]) => [Number(k), w]);
+    const far = (x, z, d) => bookSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= d) && itemSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= 0.7);
+    const tops = clutter.filter((c) => TOPS.has(c.kind) && !itemSpots.some((s) => Math.hypot(s.x - c.x, s.z - c.z) < 0.5));
+    const usedTops = new Set();
+    for (let tries = 0; have < loose && tries < 60000; tries++) {
+      const n = Math.min(loose - have, pickWeighted(r, sizes));
+      const k = r();
+      const spacing = tries < 30000 ? 1.4 : 0.9;
+      if (k < 0.15 && tops.length) {
+        const c = tops[r.int(tops.length)];
+        if (usedTops.has(c) || !far(c.x, c.z, spacing) || !reachable(c.x, c.z, 1.1)) continue;
+        usedTops.add(c);
+        bookSpots.push({ x: c.x + (r() - 0.5) * 0.15, y: c.h, z: c.z + (r() - 0.5) * 0.15, ry: r() * Math.PI * 2, n: Math.min(n, 2) });
+        have += Math.min(n, 2);
+        continue;
+      }
+      const x = r.float(room.minX + 0.5, room.maxX - 0.5);
+      const z = r.float(room.minZ + 0.5, room.maxZ - 0.5);
+      if (!far(x, z, spacing)) continue;
+      const cell = grid.idx(x, z);
+      if (core[cell] || resv[cell]) continue;
+      if (Math.hypot(x - spawn.x, z - spawn.z) < 2.5) continue;
+      if (inRect(hub, x, z) && r() > 0.3) continue;
+      // The Doctor mostly reads near the reading room: far corners get fewer piles.
+      const libD = Math.hypot(x - (LIB.rect.minX + LIB.rect.maxX) / 2, z - (LIB.rect.minZ + LIB.rect.maxZ) / 2);
+      if (libD > 30 && r() < Math.min(0.75, (libD - 30) / 30)) continue;
+      if (k < 0.5) {
+        if (!grid.any(core, { x, z, w: 0.35, d: 0.35 }, 0.25) || grid.any(core, { x, z, w: 0.3, d: 0.3 }, 0)) continue;
+        if (!reachable(x, z, 1.0)) continue;
+      } else if (!reachable(x, z)) continue;
+      bookSpots.push({ x, y: 0, z, ry: r() * Math.PI * 2, n });
+      have += n;
+    }
+    if (have < loose) throw new Error(`layout: room for only ${have} of ${loose} loose books`);
+  }
+
   // ---- 8. Soft litter, linked to the stations around it ---------------------------
   const soft = [];
   {
@@ -524,6 +599,8 @@ export function generateMess(L) {
         const z = r.float(room.minZ + 0.4, room.maxZ - 0.4);
         const inHub = inRect(hub, x, z);
         if (inHub && r() > 0.12) continue;
+        const LR = L.library.rect; // the reading room is the Doctor's one tidy-ish room
+        if (x > LR.minX - 0.3 && x < LR.maxX + 0.3 && z > LR.minZ - 0.3 && z < LR.maxZ + 0.3) continue;
         const k0 = kind ?? pickWeighted(r, SOFT_WEIGHTS);
         const big = k0 === 'puddle' || k0 === 'grime';
         if (!big && core[grid.idx(x, z)]) continue;
@@ -565,5 +642,5 @@ export function generateMess(L) {
     mine.forEach((s, n) => out.push({ ...s, id: `${job.id}-${String(n + 1).padStart(3, '0')}` }));
   }
 
-  return { furniture, stations: out, decor, clutter, soft, cabinets, itemSpots, clusters, grid, reach };
+  return { furniture, stations: out, decor, clutter, soft, cabinets, itemSpots, bookcases, bookSpots, clusters, grid, reach };
 }

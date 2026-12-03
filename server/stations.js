@@ -79,7 +79,7 @@ export class StationManager {
     if (!e) return;
     if (player.station != null && player.station !== idx) this.release(player);
     const refuse = (err) => this.send(player, { t: 'puz', s: idx, err });
-    if (player.holding != null) return refuse('hands');
+    if (player.holding != null || player.books?.length) return refuse('hands');
     if (e.state.solved) return refuse('solved');
     if (e.occ && e.occ !== player.id) return refuse('busy');
     const st = e.def.stand;

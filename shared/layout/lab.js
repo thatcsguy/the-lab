@@ -11,7 +11,7 @@
 // the seed, so a new seed starts from a dirty lab.
 
 export const LAYOUT = {
-  seed: 'lab-v2',
+  seed: 'lab-v3',
   room: { minX: -46, maxX: 46, minZ: -26, maxZ: 26, height: 5.5 },
   spawn: { x: 0, z: 19 },
 
@@ -21,6 +21,7 @@ export const LAYOUT = {
     { id: 'pat', name: 'Patch Panels', puzzle: 'patchpanel', color: '#ff9f43', count: 100, tiers: { easy: 35, medium: 40, hard: 25 } },
     { id: 'shd', name: 'Shard Tables', puzzle: 'shards', color: '#b388ff', count: 100, tiers: { easy: 35, medium: 30, hard: 35 } },
     { id: 'fil', name: 'Filing', color: '#e8c15a' },
+    { id: 'lib', name: 'Library', color: '#e0915a' },
   ],
 
   // The break room: nothing generated in here (beyond a little litter).
@@ -76,6 +77,40 @@ export const LAYOUT = {
       { tier: 'B', mid: 0 },
       { tier: 'B', mid: 1 },
     ],
+  },
+
+  // The Reading Room: the Doctor's library, walled off in the south-east
+  // corner with two doorways. Twelve field bookcases stand shoulder to
+  // shoulder along the south wall (in catalogue order); the village library's
+  // books are on a small case of their own by the east wall. Two staging
+  // trolleys take any book. Everything else about the books lives in
+  // shared/library/.
+  library: {
+    rect: { minX: 25, maxX: 46, minZ: 17.5, maxZ: 26 },
+    walls: [
+      { z: 17.5, from: 25, to: 46, doors: [37.5], doorWidth: 2.6 },
+      { x: 25, from: 17.5, to: 26, doors: [21.2], doorWidth: 2.4 },
+    ],
+    shelfWall: { x0: 31.2, pitch: 1.16, z: 26 },
+    overdue: { x: 46, z: 21.4 },
+    trolleys: [
+      { x: 28.6, z: 24.4, ry: Math.PI / 2 },
+      { x: 43.2, z: 19.3, ry: Math.PI },
+    ],
+    tables: [
+      { x: 33.6, z: 21.4, w: 2.2, d: 1.0 },
+      { x: 39.8, z: 21.4, w: 2.2, d: 1.0 },
+    ],
+    // Book piles inside the room (the rest are spread over the lab).
+    piles: [
+      { x: 33.0, z: 21.3, on: 0, n: 3 },
+      { x: 34.3, z: 21.6, on: 0, n: 2 },
+      { x: 40.4, z: 21.2, on: 1, n: 4 },
+      { x: 27.4, z: 19.2, n: 3 },
+      { x: 36.6, z: 23.9, n: 2 },
+      { x: 44.4, z: 24.2, n: 1 },
+    ],
+    pileSizes: { 3: 0.3, 4: 0.3, 5: 0.25, 6: 0.15 },
   },
 
   // Hand-placed furniture: x/z centre, w (x size), d (z size), h (height).

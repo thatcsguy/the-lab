@@ -5,6 +5,8 @@
 //   { t: 'state', x, y, z, yaw }            own pose, ~NET.sendHz times a second
 //   { t: 'event', kind, data }              discrete action (button press, emote, puzzle moves)
 //       puz.claim { s }  /  puz.move { s, m }  /  puz.release {}   (s = station index)
+//       fil.take { i }  /  fil.drop {}  /  fil.place { c, s }
+//       lib.take { b }  /  lib.place { b, c, s }  /  lib.pull { c, s }   (b = book, c = bookcase)
 //
 // Server -> client
 //   { t: 'welcome', id, time, players, world, stations }  reply to hello; players = [PlayerInfo],
@@ -17,6 +19,8 @@
 //   { t: 'event', kind, by, data }          transient event for everyone (emotes, effects, puz.solved)
 //   { t: 'st', u: [[s, step, occupantId]] }  coarse station progress for everyone (step 10 = solved)
 //   { t: 'puz', s, type, tier, step, view, open?, ack?, err?, closed? }  your station's puzzle (occupant only)
+//   { t: 'lib', u: [[b, ...state]], fx?: [[b, 'gold' | 'field' | 'none', playerId]] }   books that moved
+//       state: [0, x, y, z, ry] lying / [1, playerId, k] carried / [2, case, slot] shelved
 //
 // PlayerInfo = { id, name, color, x, y, z, yaw }
 
