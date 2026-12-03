@@ -18,9 +18,9 @@ const STEEL_DARK = '#3b4552';
 
 // Where the progress beacon sits for each type (local coords).
 export const BEACON = {
-  decanting: { x: 0.62, z: -0.3, y0: 0.95, top: 2.35 },
-  patchpanel: { x: 0.32, z: -0.1, y0: 1.8, top: 2.35 },
-  shards: { x: 0.6, z: -0.36, y0: 0.9, top: 2.3 },
+  decanting: { x: 0.62, z: -0.3, y0: 0.95, top: 2.1 },
+  patchpanel: { x: 0.32, z: -0.1, y0: 1.8, top: 2.15 },
+  shards: { x: 0.6, z: -0.36, y0: 0.9, top: 2.0 },
 };
 
 function decanting() {
@@ -101,9 +101,12 @@ function patchpanel() {
   const wild = [C[0], C[2], C[1], C[3], C[5], C[6]];
   // Mess A: heap of cable on the floor in front.
   const messA = new Kit();
-  for (let i = 0; i < 5; i++) {
-    messA.torus(0.18 + i * 0.03, 0.018, wild[i % wild.length], { x: -0.1 + (i % 2) * 0.15, y: 0.03 + i * 0.015, z: 0.6 + (i % 3) * 0.06, rx: Math.PI / 2 + (i - 2) * 0.12, ry: i }, Math.PI * 2, 18);
+  for (let i = 0; i < 7; i++) {
+    messA.torus(0.22 + i * 0.05, 0.024, wild[i % wild.length], { x: -0.15 + (i % 3) * 0.15, y: 0.03 + i * 0.018, z: 0.75 + (i % 3) * 0.08, rx: Math.PI / 2 + (i - 3) * 0.1, ry: i }, Math.PI * 2, 20);
   }
+  // loose ends snaking off across the floor
+  messA.tube([[0.3, 0.03, 0.8], [0.7, 0.03, 1.0], [0.9, 0.03, 1.5], [0.6, 0.03, 1.9]], 0.022, C[0], {}, 16);
+  messA.tube([[-0.3, 0.03, 0.8], [-0.8, 0.03, 1.1], [-0.7, 0.03, 1.6]], 0.022, C[2], {}, 14);
   // Mess B: spaghetti across the board.
   const messB = new Kit();
   const r = rng(7);
@@ -164,10 +167,10 @@ function shards() {
   const r = rng(5);
   const SHARD = '#bfe9ff';
   const messA = new Kit();
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 18; i++) {
     const a = r() * Math.PI * 2;
-    const d = 0.55 + r() * 0.5;
-    messA.shard(shardPoly(r, 0.07 + r() * 0.05), 0.01, SHARD, { x: Math.cos(a) * d * 1.2, y: 0.005, z: Math.sin(a) * d * 0.9 + 0.2 });
+    const d = 0.55 + r() * 0.7;
+    messA.shard(shardPoly(r, 0.06 + r() * 0.1), 0.012, i % 3 ? SHARD : '#ffffff', { x: Math.cos(a) * d * 1.2, y: 0.005, z: Math.sin(a) * d * 0.9 + 0.35 });
   }
   const messB = new Kit();
   for (let i = 0; i < 8; i++) messB.shard(shardPoly(r, 0.06 + r() * 0.05), 0.012, SHARD, { x: -0.5 + r(), y: H + 0.01, z: -0.25 + r() * 0.5 });

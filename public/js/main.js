@@ -41,7 +41,7 @@ resize();
 const lab = buildLab();
 const stations = buildStations(lab.scene);
 const boxes = colliders();
-const tallBoxes = boxes.filter((b) => b.h >= 1.2);
+const tallBoxes = boxes.filter((b) => b.h >= 0.6);
 const controls = new Controls(canvas);
 const hud = new Hud();
 
@@ -87,6 +87,7 @@ const net = new Net({
         me.avatar = createAvatar(p.name, p.color, { showTag: false });
         lab.scene.add(me.avatar.root);
         me.name = p.name;
+        me.color = p.color;
       } else {
         addRemote(p);
       }
@@ -96,7 +97,7 @@ const net = new Net({
     if (msg.stations) {
       msg.stations.steps.forEach((step, idx) => stations.setStation(idx, step, 0));
       for (const [idx, pid] of msg.stations.occ) {
-        stations.setStation(idx, msg.stations.steps[idx], pid);
+        stations.setStation(idx, msg.stations.steps[idx], pid, colorOf(pid));
         workingAt.set(pid, idx);
       }
       refreshProgress();
@@ -143,7 +144,7 @@ const net = new Net({
       const prevOcc = stations.occ[idx];
       if (prevOcc && workingAt.get(prevOcc) === idx) workingAt.delete(prevOcc);
       if (occ) workingAt.set(occ, idx);
-      stations.setStation(idx, step, occ);
+      stations.setStation(idx, step, occ, colorOf(occ));
     }
     refreshProgress();
   },
@@ -173,6 +174,8 @@ const net = new Net({
       avatarOf(msg.by)?.showEmote(msg.data.emote, performance.now());
     } else if (msg.kind === 'puz.solved') {
       avatarOf(msg.by)?.showEmote('cheer', performance.now());
+      // The solver sees the burst once their panel has closed.
+      setTimeout(() => stations.celebrate(msg.data.s), msg.by === me.id ? 2000 : 0);
     }
   },
 });
@@ -199,6 +202,10 @@ function addRemote(info) {
 function applyWorld(patch) {
   world = { ...world, ...patch };
   lab.setAlarm(!!world.alarm);
+}
+
+function colorOf(id) {
+  return id === me.id ? me.color : remotes.get(id)?.info.color;
 }
 
 function nameOf(id) {
@@ -280,10 +287,21 @@ function leaveStation(reason) {
   if (me.station == null) return;
   if (reason !== 'solved' && reason !== 'server') net.send({ t: 'event', kind: 'puz.release' });
   me.station = null;
-  controls.enabled = true;
   walkTo = null;
-  camMode.target = 0;
   controls.camYaw = me.yaw;
+  if (reason === 'solved') {
+    // Hold the close-up for a beat so you see the station come clean.
+    camMode.holdUntil = performance.now() + 1300;
+    setTimeout(() => {
+      if (me.station == null) {
+        camMode.target = 0;
+        controls.enabled = true;
+      }
+    }, 1300);
+  } else {
+    camMode.target = 0;
+    controls.enabled = true;
+  }
 }
 
 let promptFlash = null;
@@ -308,11 +326,13 @@ function updatePrompt(near) {
     const puz = PUZZLES[near.type];
     const tier = puz.TIERS[near.tier]?.label ?? near.tier;
     promptEl.hidden = false;
+    promptEl.classList.toggle('clean', step >= 10);
     if (step >= 10) promptEl.innerHTML = `${puz.name} <b>#${near.id.split('-')[1]}</b> · already clean ✓`;
     else if (occ && occ !== me.id) promptEl.textContent = `${nameOf(occ)} is working on this one`;
     else promptEl.innerHTML = `<kbd>F</kbd> ${puz.name} <b>#${near.id.split('-')[1]}</b> · ${tier}${step ? ` · ${step * 10}% done` : ''}`;
   } else if (nearButton) {
     promptEl.hidden = false;
+    promptEl.classList.remove('clean');
     promptEl.innerHTML = 'Press <kbd>F</kbd> to hit the big red button';
   } else {
     promptEl.hidden = true;
@@ -405,8 +425,14 @@ function updateCamera(dt) {
   const st = me.station != null ? STATIONS[me.station] : k.last;
   if (st && e > 0.001) {
     k.last = st;
-    const back = 1.3;
-    stationPos.set(st.stand.x + Math.sin(st.ry) * back, 2.4, st.stand.z + Math.cos(st.ry) * back);
+    // Over the right shoulder, so your own janitor doesn't block the view.
+    const back = 1.5;
+    const side = 0.85;
+    stationPos.set(
+      st.stand.x + Math.sin(st.ry) * back + Math.cos(st.ry) * side,
+      2.75,
+      st.stand.z + Math.cos(st.ry) * back - Math.sin(st.ry) * side,
+    );
     stationLook.set(st.x, st.y + 0.25, st.z);
     pos = followPos.clone().lerp(stationPos, e);
     lookAt.lerp(stationLook, e);
@@ -506,4 +532,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // Handy for debugging from the console.
-window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, renderer };
+window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, renderer, camera, camMode };

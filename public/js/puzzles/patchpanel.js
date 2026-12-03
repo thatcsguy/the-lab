@@ -3,7 +3,6 @@
 // confirmed by the server.
 import { S } from './svg.js';
 import { crossings } from '/shared/puzzles/patchpanel.js';
-import { PALETTE } from '/shared/puzzles/palette.js';
 
 function intersection(a, b, c, d) {
   const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
@@ -22,6 +21,8 @@ export default {
     let anim = null; // { a, b, from: {a:{x,y}, b:{x,y}}, t0 }
     let raf = 0;
     let pending = 0; // swaps sent but not yet confirmed
+    let hover = -1;
+    let lastCount = null;
     const plugPos = []; // rendered positions
 
     api.hint('Click a plug, then another, to swap them. Untangle the panel so no two cables cross.');
@@ -69,13 +70,21 @@ export default {
       const { n, bad } = crossings(view.holes, view.edges, at);
       const badSet = new Set(bad);
       gCables.replaceChildren();
-      view.edges.forEach(([a, b], i) => {
+      // Hovering or holding a plug spotlights its own cables.
+      const focus = sel >= 0 ? sel : hover;
+      const ordered = view.edges.map((e, i) => i).sort((i, j) => (focus >= 0 ? view.edges[i].includes(focus) - view.edges[j].includes(focus) : 0));
+      for (const i of ordered) {
+        const [a, b] = view.edges[i];
         const A = plugPos[a];
         const B = plugPos[b];
         const crossing = badSet.has(i) && !anim;
-        gCables.append(S('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y, class: 'cable-ink' }));
-        gCables.append(S('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y, class: crossing ? 'cable bad' : 'cable ok' }));
-      });
+        const dim = focus >= 0 && a !== focus && b !== focus;
+        const lit = focus >= 0 && !dim;
+        const g = S('g', { class: `cable-g${dim ? ' dim' : ''}${lit ? ' lit' : ''}` });
+        g.append(S('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y, class: 'cable-ink' }));
+        g.append(S('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y, class: crossing ? 'cable bad' : 'cable ok' }));
+        gCables.append(g);
+      }
       gSparks.replaceChildren();
       if (!anim) {
         for (let i = 0; i < view.edges.length; i++) {
@@ -98,20 +107,32 @@ export default {
       }
       gPlugs.replaceChildren();
       plugPos.forEach((p, i) => {
-        const g = S('g', { class: 'plug' + (sel === i ? ' sel' : ''), transform: `translate(${p.x} ${p.y})` });
+        const g = S('g', { class: 'plug' + (sel === i ? ' sel' : '') + (hover === i ? ' hover' : ''), transform: `translate(${p.x} ${p.y})` });
         g.append(S('circle', { r: 30, fill: 'transparent' }));
         g.append(S('circle', { r: 19, cy: 4, fill: '#00000055' }));
-        g.append(S('circle', { r: 19, class: 'cap', fill: PALETTE[i % PALETTE.length].hex }));
+        g.append(S('circle', { r: 19, class: 'cap' }));
         g.append(S('circle', { r: 8, fill: '#16211d', opacity: 0.85 }));
-        g.append(S('circle', { r: 4, cx: -7, cy: -7, fill: '#ffffff88' }));
+        g.append(S('circle', { r: 4, cx: -7, cy: -7, fill: '#ffffffaa' }));
         g.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           click(i);
+        });
+        g.addEventListener('pointerenter', () => {
+          if (hover === i) return;
+          hover = i;
+          if (!anim) draw();
+        });
+        g.addEventListener('pointerleave', () => {
+          if (hover !== i) return;
+          hover = -1;
+          if (!anim) draw();
         });
         gPlugs.append(g);
       });
       if (!view.solved) api.info(n === 0 ? 'Untangled!' : `${n} crossing${n === 1 ? '' : 's'} left · swaps ${view.moves}`);
       else api.info('Untangled!');
+      if (!anim && lastCount !== null && n < lastCount) api.pulse();
+      if (!anim) lastCount = n;
       api.canRestart(!view.solved && view.moves > 0);
       if (anim) raf = requestAnimationFrame(draw);
     }

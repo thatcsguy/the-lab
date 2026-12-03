@@ -1,16 +1,20 @@
 // Renders all puzzle stations with instancing: per puzzle type one InstancedMesh
 // for the base, three mess layers, the clean layer (plus outlines), and one
-// shared set of progress beacons for every station. About 30 draw calls total.
+// shared set of progress beacons, grime and clean-floor decals for every
+// station. About 35 draw calls total, however many stations there are.
 import * as THREE from 'three';
-import { STATIONS } from '/shared/lab-layout.js';
+import { STATIONS, LAYOUT } from '/shared/lab-layout.js';
+import { rng } from '/shared/rng.js';
 import { PROP_BUILDERS, BEACON } from './props.js';
 import { toonVC, outlineMaterial } from './geom.js';
 
 const MESS_HIDE_AT = [3, 6, 10]; // mess layer k disappears once step >= this
+const GRIME_HIDE_AT = 3;
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const PIP_COUNT = 10;
+const UP = new THREE.Vector3(0, 1, 0);
 
-const RED = new THREE.Color('#ff4d4d');
+const RED = new THREE.Color('#c94a4a');
 const AMBER = new THREE.Color('#ffc93c');
 const GREEN = new THREE.Color('#5be37a');
 const PIP_OFF = new THREE.Color('#26302c');
@@ -21,21 +25,104 @@ export function stepColor(step, out = new THREE.Color()) {
   return t < 0.5 ? out.copy(RED).lerp(AMBER, t * 2) : out.copy(AMBER).lerp(GREEN, (t - 0.5) * 1.2);
 }
 
-function glowTexture() {
+function canvasTexture(size, paint) {
   const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.25, 'rgba(255,255,255,0.55)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 64, 64);
+  c.width = c.height = size;
+  paint(c.getContext('2d'), size);
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
+const glowTexture = () =>
+  canvasTexture(64, (g) => {
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 64, 64);
+  });
+
+// Polished-floor ring under a solved station (tinted per zone via instance colour).
+const cleanTexture = () =>
+  canvasTexture(128, (g) => {
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(255,255,255,0.22)');
+    grd.addColorStop(0.82, 'rgba(255,255,255,0.16)');
+    grd.addColorStop(0.86, 'rgba(255,255,255,0.95)');
+    grd.addColorStop(0.93, 'rgba(255,255,255,0.95)');
+    grd.addColorStop(0.97, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    // a few sparkle glints
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    for (const [x, y, s] of [
+      [40, 44, 6],
+      [86, 70, 4],
+      [58, 92, 3],
+    ]) {
+      g.beginPath();
+      g.moveTo(x, y - s * 2);
+      g.lineTo(x + s * 0.5, y);
+      g.lineTo(x, y + s * 2);
+      g.lineTo(x - s * 0.5, y);
+      g.fill();
+      g.beginPath();
+      g.moveTo(x - s * 2, y);
+      g.lineTo(x, y + s * 0.5);
+      g.lineTo(x + s * 2, y);
+      g.lineTo(x, y - s * 0.5);
+      g.fill();
+    }
+  });
+
+// Muddy splotches around a dirty station.
+const grimeTexture = () =>
+  canvasTexture(128, (g) => {
+    const r = rng(77);
+    for (let i = 0; i < 18; i++) {
+      const x = 20 + r() * 88;
+      const y = 20 + r() * 88;
+      const rad = 8 + r() * 26;
+      const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+      grd.addColorStop(0, 'rgba(255,255,255,0.85)');
+      grd.addColorStop(0.7, 'rgba(255,255,255,0.5)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 128, 128);
+    }
+    // footprints / scuffs
+    g.fillStyle = 'rgba(255,255,255,0.6)';
+    for (let i = 0; i < 6; i++) {
+      g.beginPath();
+      g.ellipse(30 + r() * 70, 30 + r() * 70, 5, 9, r() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+
+function textSprite(text, color) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const g = c.getContext('2d');
+  g.font = '900 54px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineWidth = 12;
+  g.strokeStyle = '#16211d';
+  g.strokeText(text, 128, 50);
+  g.fillStyle = color;
+  g.fillText(text, 128, 50);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sp.scale.set(1.6, 0.6, 1);
+  return sp;
+}
+
 export function buildStations(scene) {
+  const zoneColor = Object.fromEntries(LAYOUT.zones.map((z) => [z.id, new THREE.Color(z.color ?? '#ffffff')]));
   const byType = new Map(); // type -> { stations: [], layers }
   for (const s of STATIONS) {
     if (!byType.has(s.type)) byType.set(s.type, { stations: [] });
@@ -45,10 +132,12 @@ export function buildStations(scene) {
   const outline = outlineMaterial(0.012);
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
   const slot = new Map(); // station idx -> { type, i }
-  const matrices = []; // idx -> base Matrix4
+  const straight = []; // idx -> Matrix4 when clean
+  const crooked = []; // idx -> Matrix4 while dirty (knocked a few degrees askew)
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
+  const tmp = new THREE.Vector3();
+  const one = new THREE.Vector3(1, 1, 1);
 
   for (const [type, T] of byType) {
     const props = PROP_BUILDERS[type]();
@@ -57,9 +146,8 @@ export function buildStations(scene) {
       const mesh = new THREE.InstancedMesh(geo, mat, n);
       mesh.frustumCulled = false;
       scene.add(mesh);
-      let ol = null;
       if (withOutline) {
-        ol = new THREE.InstancedMesh(geo, outline, n);
+        const ol = new THREE.InstancedMesh(geo, outline, n);
         ol.frustumCulled = false;
         ol.instanceMatrix = mesh.instanceMatrix; // share matrices
         scene.add(ol);
@@ -72,52 +160,67 @@ export function buildStations(scene) {
     T.glow = props.glow ? mk(props.glow, glowMat, false) : null;
     T.stations.forEach((s, i) => {
       slot.set(s.idx, { type, i });
-      q.setFromAxisAngle(up, s.ry);
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(s.x, 0, s.z), q, new THREE.Vector3(1, 1, 1));
-      matrices[s.idx] = m;
-      T.base.setMatrixAt(i, m);
-      T.glow?.setMatrixAt(i, m);
-      for (const ms of T.mess) ms.setMatrixAt(i, m);
-      T.clean.setMatrixAt(i, ZERO);
+      const r = rng(s.seed);
+      straight[s.idx] = new THREE.Matrix4().compose(tmp.set(s.x, 0, s.z), q.setFromAxisAngle(UP, s.ry), one);
+      const tilt = (r() - 0.5) * 0.14; // about ±4°
+      crooked[s.idx] = new THREE.Matrix4().compose(tmp.set(s.x + (r() - 0.5) * 0.06, 0, s.z + (r() - 0.5) * 0.06), q.setFromAxisAngle(UP, s.ry + tilt), one);
     });
   }
 
-  // ---- Beacons ---------------------------------------------------------------
+  // ---- Floor: grime while dirty, polished ring once clean ---------------------
   const N = STATIONS.length;
-  const poleMat = new THREE.MeshToonMaterial({ color: 0x4a5560 });
-  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 6).translate(0, 0.5, 0), poleMat, N);
-  const lampGeo = new THREE.SphereGeometry(0.11, 14, 10);
-  const lamps = new THREE.InstancedMesh(lampGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
-  const capGeo = new THREE.CylinderGeometry(0.07, 0.12, 0.06, 12);
-  const caps = new THREE.InstancedMesh(capGeo, poleMat, N);
-  const pips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.045, 0.045, 0.045), new THREE.MeshBasicMaterial({ color: 0xffffff }), N * PIP_COUNT);
-  const halos = new THREE.InstancedMesh(
-    new THREE.TorusGeometry(0.2, 0.025, 6, 24).rotateX(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xbfe6ff }),
+  const floorQuad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const grime = new THREE.InstancedMesh(
+    floorQuad,
+    new THREE.MeshBasicMaterial({ map: grimeTexture(), color: 0x4a3a22, transparent: true, opacity: 0.75, depthWrite: false }),
     N,
   );
-  for (const m of [poles, lamps, caps, pips, halos]) {
+  const shine = new THREE.InstancedMesh(
+    floorQuad,
+    new THREE.MeshBasicMaterial({ map: cleanTexture(), transparent: true, depthWrite: false }),
+    N,
+  );
+  grime.renderOrder = shine.renderOrder = -1;
+  const grimeAt = [];
+  const shineAt = [];
+  for (const s of STATIONS) {
+    const r = rng(s.seed ^ 0x5bd1e995);
+    // Centre the floor patch between the station and where you stand.
+    const cx = (s.x + s.stand.x) / 2;
+    const cz = (s.z + s.stand.z) / 2;
+    const gs = 2.2 + r() * 0.8;
+    grimeAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx + (r() - 0.5) * 0.4, 0.014, cz + (r() - 0.5) * 0.4), q.setFromAxisAngle(UP, r() * 6.28), new THREE.Vector3(gs, 1, gs * 0.8));
+    shineAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(1.9, 1, 1.9));
+    shine.setColorAt(s.idx, zoneColor[s.zone].clone().lerp(new THREE.Color('#ffffff'), 0.25));
+  }
+  scene.add(grime, shine);
+
+  // ---- Beacons ---------------------------------------------------------------
+  const poleMat = new THREE.MeshToonMaterial({ color: 0x4a5560 });
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6).translate(0, 0.5, 0), poleMat, N);
+  const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
+  const pips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff }), N * PIP_COUNT);
+  const halos = new THREE.InstancedMesh(new THREE.TorusGeometry(0.42, 0.04, 6, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
+  for (const m of [poles, lamps, pips, halos, grime, shine]) {
     m.frustumCulled = false;
     scene.add(m);
   }
 
   const lampPos = new Float32Array(N * 3);
   const glowCol = new Float32Array(N * 3);
-  const tmp = new THREE.Vector3();
   const lampAt = [];
   for (const s of STATIONS) {
     const b = BEACON[s.type];
-    tmp.set(b.x, 0, b.z).applyAxisAngle(up, s.ry);
+    tmp.set(b.x, 0, b.z).applyAxisAngle(UP, s.ry);
     const x = s.x + tmp.x;
     const z = s.z + tmp.z;
     lampAt[s.idx] = new THREE.Vector3(x, b.top, z);
-    poles.setMatrixAt(s.idx, m4.compose(new THREE.Vector3(x, b.y0, z), q.identity(), new THREE.Vector3(1, b.top - b.y0, 1)));
-    caps.setMatrixAt(s.idx, m4.makeTranslation(x, b.top + 0.1, z));
+    poles.setMatrixAt(s.idx, m4.compose(tmp.set(x, b.y0, z), q.identity(), new THREE.Vector3(1, b.top - b.y0, 1)));
     lamps.setMatrixAt(s.idx, m4.makeTranslation(x, b.top, z));
     lampPos.set([x, b.top, z], s.idx * 3);
     for (let k = 0; k < PIP_COUNT; k++) {
       const a = (k / PIP_COUNT) * Math.PI * 2;
-      pips.setMatrixAt(s.idx * PIP_COUNT + k, m4.makeTranslation(x + Math.cos(a) * 0.14, b.top - 0.2, z + Math.sin(a) * 0.14));
+      pips.setMatrixAt(s.idx * PIP_COUNT + k, m4.makeTranslation(x + Math.cos(a) * 0.13, b.top - 0.18, z + Math.sin(a) * 0.13));
     }
     halos.setMatrixAt(s.idx, ZERO);
   }
@@ -127,86 +230,154 @@ export function buildStations(scene) {
   glowGeo.setAttribute('color', new THREE.BufferAttribute(glowCol, 3));
   const glows = new THREE.Points(
     glowGeo,
-    new THREE.PointsMaterial({
-      size: 0.9,
-      map: glowTexture(),
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      sizeAttenuation: true,
-    }),
+    new THREE.PointsMaterial({ size: 1.1, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   glows.frustumCulled = false;
   scene.add(glows);
 
+  // ---- Solve celebration (visible to everyone) --------------------------------
+  const MAXP = 600;
+  const partPos = new Float32Array(MAXP * 3);
+  const partCol = new Float32Array(MAXP * 3);
+  const partVel = new Float32Array(MAXP * 3);
+  const partLife = new Float32Array(MAXP);
+  const partGeo = new THREE.BufferGeometry();
+  partGeo.setAttribute('position', new THREE.BufferAttribute(partPos, 3));
+  partGeo.setAttribute('color', new THREE.BufferAttribute(partCol, 3));
+  const parts = new THREE.Points(
+    partGeo,
+    new THREE.PointsMaterial({ size: 0.16, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+  );
+  parts.frustumCulled = false;
+  scene.add(parts);
+  let nextPart = 0;
+  const popups = []; // { sprite, t0, y0 }
+  const CONFETTI = ['#ff5d73', '#4fa8ff', '#ffd23f', '#5fd35f', '#b07cff', '#ff9f43', '#ffffff'].map((c) => new THREE.Color(c));
+
+  function celebrate(idx) {
+    const s = STATIONS[idx];
+    if (!s) return;
+    const L = lampAt[idx];
+    for (let k = 0; k < 70; k++) {
+      const i = nextPart;
+      nextPart = (nextPart + 1) % MAXP;
+      const a = Math.random() * Math.PI * 2;
+      const sp = 1 + Math.random() * 2.2;
+      partPos.set([s.x, s.y + 0.4, s.z], i * 3);
+      partVel.set([Math.cos(a) * sp * 0.6, 2.5 + Math.random() * 3, Math.sin(a) * sp * 0.6], i * 3);
+      const c = CONFETTI[k % CONFETTI.length];
+      partCol.set([c.r, c.g, c.b], i * 3);
+      partLife[i] = 1.4 + Math.random() * 0.6;
+    }
+    const sprite = textSprite('CLEAN!', '#5be37a');
+    sprite.position.copy(L).y += 0.5;
+    scene.add(sprite);
+    popups.push({ sprite, t0: performance.now(), y0: L.y + 0.5 });
+  }
+
+  // ---- State -----------------------------------------------------------------
   const steps = new Array(N).fill(0);
   const occ = new Array(N).fill(0);
   const pops = new Map(); // idx -> start time
   const col = new THREE.Color();
+  const dirty = new Set();
+  let needFlush = false;
 
-  function setStation(idx, step, occupant) {
+  function setStation(idx, step, occupant, occColor) {
     const sl = slot.get(idx);
     if (!sl) return;
     const T = byType.get(sl.type);
     steps[idx] = step;
     occ[idx] = occupant;
-    const m = matrices[idx];
+    const solved = step >= 10;
+    const m = solved ? straight[idx] : crooked[idx];
+    T.base.setMatrixAt(sl.i, m);
+    T.glow?.setMatrixAt(sl.i, m);
     T.mess.forEach((ms, k) => ms.setMatrixAt(sl.i, step >= MESS_HIDE_AT[k] ? ZERO : m));
-    T.clean.setMatrixAt(sl.i, step >= 10 ? m : ZERO);
+    T.clean.setMatrixAt(sl.i, solved ? m : ZERO);
+    grime.setMatrixAt(idx, step >= GRIME_HIDE_AT ? ZERO : grimeAt[idx]);
+    shine.setMatrixAt(idx, solved ? shineAt[idx] : ZERO);
     stepColor(step, col);
     lamps.setColorAt(idx, col);
-    glowCol.set([col.r, col.g, col.b], idx * 3);
-    for (let k = 0; k < PIP_COUNT; k++) pips.setColorAt(idx * PIP_COUNT + k, k < step ? col : PIP_OFF);
-    halos.setMatrixAt(idx, occupant ? m4.makeTranslation(lampAt[idx].x, lampAt[idx].y + 0.25, lampAt[idx].z) : ZERO);
+    lamps.setMatrixAt(idx, m4.compose(lampAt[idx], q.identity(), tmp.setScalar(solved ? 1.5 : 1)));
+    // Unsolved glows stay small and dim so the green ones win the eye.
+    const k = solved ? 1 : 0.28 + step * 0.03;
+    glowCol.set([col.r * k, col.g * k, col.b * k], idx * 3);
+    for (let p = 0; p < PIP_COUNT; p++) pips.setColorAt(idx * PIP_COUNT + p, p < step ? col : PIP_OFF);
+    if (occupant) halos.setColorAt(idx, new THREE.Color(occColor ?? '#bfe6ff'));
+    else halos.setMatrixAt(idx, ZERO);
     dirty.add(T);
+    needFlush = true;
   }
 
-  const dirty = new Set();
   function flush() {
-    for (const T of dirty) {
-      for (const ms of [T.base, ...T.mess, T.clean]) ms.instanceMatrix.needsUpdate = true;
-    }
+    for (const T of dirty) for (const ms of [T.base, ...T.mess, T.clean, T.glow].filter(Boolean)) ms.instanceMatrix.needsUpdate = true;
     dirty.clear();
-    lamps.instanceColor && (lamps.instanceColor.needsUpdate = true);
-    pips.instanceColor && (pips.instanceColor.needsUpdate = true);
-    halos.instanceMatrix.needsUpdate = true;
-    lamps.instanceMatrix.needsUpdate = true;
+    for (const m of [lamps, pips, halos, shine]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    for (const m of [halos, lamps, grime, shine]) m.instanceMatrix.needsUpdate = true;
     glowGeo.attributes.color.needsUpdate = true;
   }
 
   for (const s of STATIONS) setStation(s.idx, 0, 0);
   flush();
-  let needFlush = false;
 
+  let lastT = 0;
   return {
-    setStation(idx, step, occupant) {
+    setStation(idx, step, occupant, occColor) {
       const was = steps[idx];
-      setStation(idx, step, occupant);
-      needFlush = true;
+      setStation(idx, step, occupant, occColor);
       if (step >= 10 && was < 10) pops.set(idx, performance.now());
     },
+    celebrate,
     steps,
     occ,
     lampAt,
     update(t) {
+      const dt = Math.min(0.1, t - lastT);
+      lastT = t;
       // Occupied halos spin and bob; freshly solved lamps pop.
       for (let idx = 0; idx < N; idx++) {
         if (!occ[idx]) continue;
         const L = lampAt[idx];
-        const s = 1 + Math.sin(t * 5) * 0.12;
-        m4.compose(tmp.set(L.x, L.y + 0.25 + Math.sin(t * 3) * 0.03, L.z), q.setFromAxisAngle(up, t * 2), new THREE.Vector3(s, 1, s));
+        const s = 1 + Math.sin(t * 5) * 0.08;
+        m4.compose(tmp.set(L.x, L.y + 0.22 + Math.sin(t * 3) * 0.04, L.z), q.setFromAxisAngle(UP, t * 2), new THREE.Vector3(s, 1, s));
         halos.setMatrixAt(idx, m4);
         needFlush = true;
       }
       const now = performance.now();
       for (const [idx, t0] of pops) {
-        const k = (now - t0) / 600;
-        const L = lampAt[idx];
-        const s = k >= 1 ? 1 : 1 + Math.sin(k * Math.PI) * 1.6;
-        lamps.setMatrixAt(idx, m4.compose(L, q.identity(), tmp.set(s, s, s)));
+        const k = (now - t0) / 700;
+        const s = k >= 1 ? 1.5 : 1.5 + Math.sin(k * Math.PI) * 1.4;
+        lamps.setMatrixAt(idx, m4.compose(lampAt[idx], q.identity(), tmp.setScalar(s)));
         if (k >= 1) pops.delete(idx);
         needFlush = true;
+      }
+      // Particles.
+      let live = false;
+      for (let i = 0; i < MAXP; i++) {
+        if (partLife[i] <= 0) continue;
+        live = true;
+        partLife[i] -= dt;
+        partVel[i * 3 + 1] -= 6 * dt;
+        partPos[i * 3] += partVel[i * 3] * dt;
+        partPos[i * 3 + 1] = Math.max(0.02, partPos[i * 3 + 1] + partVel[i * 3 + 1] * dt);
+        partPos[i * 3 + 2] += partVel[i * 3 + 2] * dt;
+        if (partLife[i] <= 0) partPos[i * 3 + 1] = -10;
+      }
+      if (live) partGeo.attributes.position.needsUpdate = true;
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const p = popups[i];
+        const k = (now - p.t0) / 1800;
+        p.sprite.position.y = p.y0 + k * 1.2;
+        p.sprite.material.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+        const sc = k < 0.15 ? 0.5 + (k / 0.15) * 0.7 : 1.2 - Math.min(0.2, (k - 0.15) * 0.5);
+        p.sprite.scale.set(1.6 * sc, 0.6 * sc, 1);
+        if (k >= 1) {
+          scene.remove(p.sprite);
+          p.sprite.material.map.dispose();
+          p.sprite.material.dispose();
+          popups.splice(i, 1);
+        }
       }
       if (needFlush) {
         flush();

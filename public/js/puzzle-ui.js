@@ -62,6 +62,7 @@ export class PuzzleUI {
     );
     this.root.replaceChildren(h('div', { class: 'pz-backdrop' }), panel);
     this.root.hidden = false;
+    document.body.classList.add('in-puzzle');
     requestAnimationFrame(() => this.root.classList.add('open'));
 
     const api = {
@@ -70,6 +71,11 @@ export class PuzzleUI {
       hint: (text) => (this.hintEl.textContent = text),
       toast: (text) => this.toast(text),
       canRestart: (yes) => (this.restartBtn.disabled = !yes),
+      pulse: () => {
+        this.infoEl.classList.remove('pulse');
+        void this.infoEl.offsetWidth;
+        this.infoEl.classList.add('pulse');
+      },
     };
     this.mod = PUZZLE_UI[station.type].mount(this.body, api);
     this.update(msg);
@@ -142,6 +148,7 @@ export class PuzzleUI {
     this.station = null;
     this.root.classList.remove('open');
     this.root.hidden = true;
+    document.body.classList.remove('in-puzzle');
     this.root.replaceChildren();
   }
 }

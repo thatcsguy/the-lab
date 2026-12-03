@@ -3,6 +3,7 @@ export class Hud {
   constructor() {
     this.el = document.getElementById('progress');
     this.last = '';
+    this.solved = null;
   }
 
   set(p) {
@@ -10,6 +11,13 @@ export class Hud {
     if (key === this.last) return;
     this.last = key;
     const pct = Math.round(p.total * 100);
+    const solved = Object.values(p.zones).reduce((n, z) => n + z.solved, 0);
+    if (this.solved !== null && solved > this.solved) {
+      this.el.classList.remove('bump');
+      void this.el.offsetWidth;
+      this.el.classList.add('bump');
+    }
+    this.solved = solved;
     const chips = Object.values(p.zones)
       .map(
         (z) =>

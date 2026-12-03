@@ -4,9 +4,9 @@
 import { S, nextId } from './svg.js';
 import { PALETTE } from '/shared/puzzles/palette.js';
 
-const LAYER = 46; // px per layer
-const VW = 64; // vial inner width
-const GAP = 34;
+const LAYER = 60; // px per layer
+const VW = 72; // vial inner width
+const GAP = 30;
 
 export default {
   mount(el, api) {
@@ -26,8 +26,8 @@ export default {
       const n = view.vials.length;
       const H = view.cap * LAYER;
       const W = n * (VW + GAP) + GAP;
-      const top = 70;
-      svg.setAttribute('viewBox', `0 0 ${W} ${H + top + 60}`);
+      const top = 52;
+      svg.setAttribute('viewBox', `0 0 ${W} ${H + top + 52}`);
       svg.replaceChildren();
       // Shelf
       svg.append(

@@ -47,6 +47,7 @@ export const LAYOUT = {
         pitchZ: 6.4,
         island: { w: 3.6, d: 1.8, h: 0.95 },
         perIsland: 4,
+        landmark: [1, 3], // the big vat goes in this skipped slot
         skip: [
           [1, 3],
           [2, 0],
@@ -75,6 +76,7 @@ export const LAYOUT = {
         pitchZ: 14,
         cabinet: { w: 1.0, d: 0.6, h: 1.8 },
         perSide: 5,
+        landmark: [0, 2], // the server tower goes in this skipped slot
         skip: [
           [0, 2],
           [3, 0],
@@ -111,6 +113,7 @@ export const LAYOUT = {
     {
       id: 'hub',
       name: 'Break Room',
+      floor: '#d9d2bd',
       rect: { minX: -16, maxX: 16, minZ: 10, maxZ: 26 },
     },
   ],
@@ -127,6 +130,13 @@ export const LAYOUT = {
     { id: 'vending', type: 'vending', x: 14.9, z: 22, w: 1.2, d: 1.0, h: 2.2 },
     { id: 'crate-hub-1', type: 'crate', x: -14.6, z: 24.4, w: 1.4, d: 1.4, h: 1.4 },
     { id: 'crate-hub-2', type: 'crate', x: -13.1, z: 24.8, w: 1.0, d: 1.0, h: 0.9 },
+    { id: 'lockers', type: 'lockers', x: 4.5, z: 25.6, w: 4, d: 0.6, h: 2.0 },
+    { id: 'cooler', type: 'waterCooler', x: 14.95, z: 20.6, w: 0.5, d: 0.5, h: 1.3 },
+    { id: 'mop', type: 'mopBucket', x: -2.4, z: 15.6, w: 0.5, d: 0.5, h: 0.45 },
+    { id: 'notice', type: 'noticeboard', x: 15.75, z: 12.2, w: 0.1, d: 2.4, h: 0.1 },
+    { id: 'rug', type: 'rug', x: 0, z: 15.2, w: 7, d: 3.4, h: 0.01 },
+    // Glassworks centrepiece: a glowing kiln hood hanging over the middle pod.
+    { id: 'kiln', type: 'kiln', x: 0, z: -8.6, w: 0.01, d: 0.01, h: 0 },
   ],
 
   // The scoreboard on the hub's north wall faces south.

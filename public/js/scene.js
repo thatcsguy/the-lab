@@ -48,7 +48,7 @@ export function buildLab() {
   floorTex.repeat.set(W / 2, D / 2);
   for (const z of LAYOUT.zones) {
     const r = z.rect;
-    const tint = new THREE.Color('#7c8a84').lerp(new THREE.Color(z.color ?? '#c9b48a'), 0.18);
+    const tint = z.floor ? new THREE.Color(z.floor) : new THREE.Color('#7c8a84').lerp(new THREE.Color(z.color ?? '#c9b48a'), 0.18);
     const tex = floorTex.clone();
     tex.needsUpdate = true;
     tex.repeat.set((r.maxX - r.minX) / 2, (r.maxZ - r.minZ) / 2);
@@ -103,7 +103,8 @@ export function buildLab() {
     const b = FURN[f.type];
     if (b) b(kit, f, animated, scene);
   }
-  for (const d of BUILT.decor) DECOR[d.kind]?.(kit, d);
+  for (const d of BUILT.decor) DECOR[d.kind]?.(kit, d, animated, scene);
+  guideStripes(kit);
   for (const c of BUILT.clutter) CLUTTER[c.kind]?.(kit, c);
 
   const staticGeo = kit.build();
@@ -125,8 +126,8 @@ export function buildLab() {
   for (const z of LAYOUT.zones) {
     if (!z.puzzle) continue;
     const r = rng(z.id.length * 977 + 3);
-    const n = 70;
-    const mat = new THREE.MeshBasicMaterial({ map: grimeTex, color: 0x1a140c, transparent: true, opacity: 0.6, depthWrite: false });
+    const n = 40;
+    const mat = new THREE.MeshBasicMaterial({ map: grimeTex, color: 0x4a3a22, transparent: true, opacity: 0.3, depthWrite: false });
     const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, n);
     const q = new THREE.Quaternion();
     for (let i = 0; i < n; i++) {
@@ -173,7 +174,7 @@ export function buildLab() {
       scene.fog.color.copy(scene.background);
       hemi.intensity = DIRTY.hemi + (CLEAN.hemi - DIRTY.hemi) * k;
       for (const [id, z] of Object.entries(p.zones)) {
-        if (grime[id]) grime[id].opacity = 0.6 * (1 - z.frac);
+        if (grime[id]) grime[id].opacity = 0.3 * (1 - z.frac);
         signs[id]?.set(z.solved, z.count);
       }
       board.set(p);
@@ -193,8 +194,62 @@ const STEEL_DARK = '#3b4552';
 const FURN = {
   wall(k, f) {
     k.box(f.w, f.h, f.d, '#c9d4ce', { x: f.x, z: f.z });
-    k.box(f.w + 0.06, 0.08, f.d + 0.06, '#7f8f88', { x: f.x, y: f.h, z: f.z });
+    k.box(f.w + 0.1, 0.12, f.d + 0.1, '#2c3a34', { x: f.x, y: f.h, z: f.z });
     k.box(f.w + 0.02, 0.35, f.d + 0.02, '#56655e', { x: f.x, z: f.z });
+    k.box(f.w + 0.03, 0.1, f.d + 0.03, '#8fb3a5', { x: f.x, y: 1.55, z: f.z });
+    k.box(f.w + 0.03, 0.04, f.d + 0.03, '#8fb3a5', { x: f.x, y: 1.75, z: f.z });
+  },
+  lockers(k, f) {
+    const n = Math.round(f.w / 0.5);
+    for (let i = 0; i < n; i++) {
+      const x = f.x - f.w / 2 + 0.25 + i * 0.5;
+      k.box(0.48, f.h, f.d, i % 2 ? '#3f7fbf' : '#4a8fd0', { x, z: f.z });
+      k.box(0.3, 0.04, 0.02, '#1d2733', { x, y: f.h - 0.3, z: f.z - f.d / 2 });
+      k.box(0.3, 0.04, 0.02, '#1d2733', { x, y: f.h - 0.36, z: f.z - f.d / 2 });
+      k.box(0.03, 0.12, 0.03, '#c8d0d6', { x: x + 0.17, y: f.h * 0.5, z: f.z - f.d / 2 });
+    }
+    k.box(f.w * 0.5, 0.35, 0.45, '#ffd23f', { x: f.x - 0.6, y: f.h, z: f.z, ry: 0.1 }); // a box someone left on top
+  },
+  waterCooler(k, f) {
+    k.box(0.4, 0.95, 0.4, '#e8eef0', { x: f.x, z: f.z });
+    k.cyl(0.17, 0.17, 0.4, '#7fd4ff', { x: f.x, y: 0.95, z: f.z }, 14);
+    k.box(0.06, 0.06, 0.06, '#3f7fbf', { x: f.x - 0.21, y: 0.75, z: f.z });
+  },
+  mopBucket(k, f) {
+    k.cyl(0.24, 0.2, 0.34, '#ffd23f', { x: f.x, z: f.z }, 14);
+    k.cyl(0.22, 0.22, 0.02, '#6fae9a', { x: f.x, y: 0.3, z: f.z }, 14);
+    k.box(0.03, 1.4, 0.03, '#9a6a3f', { x: f.x + 0.05, y: 0.2, z: f.z, rz: 0.25 });
+    k.box(0.3, 0.12, 0.12, '#e8e2cf', { x: f.x - 0.02, y: 0.28, z: f.z });
+  },
+  noticeboard(k, f) {
+    k.box(0.04, 1.2, 2.4, '#9a6a3f', { x: f.x, y: 1.1, z: f.z });
+    k.box(0.05, 1.08, 2.28, '#c9a26b', { x: f.x - 0.01, y: 1.16, z: f.z });
+    const papers = ['#f4efe2', '#ffd23f', '#ff9f43', '#bfe6ff', '#f4efe2', '#c9f2c9'];
+    papers.forEach((c, i) => k.box(0.06, 0.34, 0.26, c, { x: f.x - 0.02, y: 1.3 + (i % 2) * 0.42, z: f.z - 0.85 + Math.floor(i / 2) * 0.62, rx: (i % 3) * 0.06 - 0.06 }));
+  },
+  rug(k, f) {
+    k.box(f.w, 0.012, f.d, '#7a3b4a', { x: f.x, z: f.z });
+    k.box(f.w - 0.4, 0.016, f.d - 0.4, '#a8505f', { x: f.x, z: f.z });
+    k.box(f.w - 0.8, 0.02, f.d - 0.8, '#7a3b4a', { x: f.x, z: f.z });
+  },
+  kiln(k, f, animated, scene) {
+    const y = 3.2;
+    k.cyl(0.5, 1.6, 1.0, '#5d6f86', { x: f.x, y, z: f.z }, 20);
+    k.cyl(1.62, 1.62, 0.12, '#3b4552', { x: f.x, y, z: f.z }, 20);
+    k.cyl(0.35, 0.45, ROOM.height - y - 1.0, '#4b5b70', { x: f.x, y: y + 1.0, z: f.z }, 14);
+    k.torus(1.6, 0.06, '#ff9f43', { x: f.x, y: y + 0.02, z: f.z, rx: Math.PI / 2 }, Math.PI * 2, 32);
+    // Glowing underside.
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(1.5, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb35a }));
+    glow.position.set(f.x, y - 0.005, f.z);
+    scene.add(glow);
+    const light = new THREE.PointLight(0xff9a3c, 30, 12, 1.5);
+    light.position.set(f.x, y - 0.6, f.z);
+    scene.add(light);
+    animated.push((t) => {
+      const fl = 0.85 + Math.sin(t * 7) * 0.08 + Math.sin(t * 13.3) * 0.05;
+      light.intensity = 30 * fl;
+      glow.material.color.setRGB(1, 0.62 + fl * 0.1, 0.3);
+    });
   },
   island(k, f) {
     // Cabinet base with doors, black epoxy top.
@@ -293,6 +348,87 @@ const FURN = {
 };
 
 const DECOR = {
+  megaVat(k, d, animated, scene) {
+    const R = 1.4;
+    k.cyl(R + 0.1, R + 0.1, 0.3, '#3b4552', { x: d.x, z: d.z }, 24);
+    k.cyl(R, R, 2.4, '#8d99a6', { x: d.x, y: 0.3, z: d.z }, 24);
+    for (const y of [0.8, 1.6, 2.4]) k.torus(R + 0.02, 0.05, '#5d6f86', { x: d.x, y, z: d.z, rx: Math.PI / 2 }, Math.PI * 2, 32);
+    k.cyl(R + 0.08, R + 0.08, 0.1, '#5d6f86', { x: d.x, y: 2.7, z: d.z }, 24);
+    k.box(0.5, 0.4, 0.05, '#ffd23f', { x: d.x, y: 1.1, z: d.z + R + 0.01 });
+    k.box(0.36, 0.06, 0.052, '#16211d', { x: d.x, y: 1.25, z: d.z + R + 0.01 });
+    // Pipes up to the ceiling and a ladder.
+    for (const [px, pz] of [
+      [0.6, 0.4],
+      [-0.5, -0.5],
+    ]) k.cyl(0.12, 0.12, ROOM.height - 2.7, '#7f8d9c', { x: d.x + px, y: 2.7, z: d.z + pz }, 10);
+    for (const sx of [-0.25, 0.25]) k.box(0.05, 2.8, 0.05, '#ffd23f', { x: d.x + R + 0.12, z: d.z + sx });
+    for (let i = 0; i < 9; i++) k.box(0.05, 0.04, 0.5, '#ffd23f', { x: d.x + R + 0.12, y: 0.3 + i * 0.3, z: d.z });
+    k.disc(2.2, '#3f7a3a', { x: d.x - 0.6, y: 0.009, z: d.z + 1.2, sx: 1.3 });
+    // Bubbling surface.
+    const goo = new THREE.Mesh(new THREE.CircleGeometry(R - 0.05, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7cff6b }));
+    goo.position.set(d.x, 2.66, d.z);
+    scene.add(goo);
+    const bubbles = [];
+    const bMat = new THREE.MeshBasicMaterial({ color: 0xb8ff9e });
+    for (let i = 0; i < 7; i++) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.12 + (i % 3) * 0.05, 10, 8), bMat);
+      scene.add(b);
+      bubbles.push({ b, a: i * 0.9, r: 0.3 + (i % 3) * 0.35, ph: i * 0.37 });
+    }
+    const light = new THREE.PointLight(0x7cff6b, 14, 7, 1.5);
+    light.position.set(d.x, 3.3, d.z);
+    scene.add(light);
+    animated.push((t) => {
+      for (const o of bubbles) {
+        const k = (t * 0.6 + o.ph) % 1;
+        o.b.position.set(d.x + Math.cos(o.a) * o.r, 2.62 + k * 0.5, d.z + Math.sin(o.a) * o.r);
+        o.b.scale.setScalar(k < 0.85 ? 0.5 + k : (1 - k) * 9);
+      }
+    });
+  },
+  serverTower(k, d, animated, scene) {
+    const H = 3.8;
+    k.box(1.8, H, 1.8, '#2f3a48', { x: d.x, z: d.z });
+    k.box(1.9, 0.12, 1.9, '#5d6f86', { x: d.x, y: H, z: d.z });
+    k.box(1.86, 0.2, 1.86, '#ff9f43', { x: d.x, y: H - 0.5, z: d.z });
+    // Cable trunks into the ceiling.
+    for (const [px, pz, c] of [
+      [-0.5, -0.5, '#ff5d73'],
+      [0.5, -0.5, '#ffd23f'],
+      [0, 0.5, '#4fa8ff'],
+    ]) k.cyl(0.1, 0.1, ROOM.height - H, c, { x: d.x + px, y: H, z: d.z + pz }, 10);
+    // Blinking light panels on all four faces.
+    const lights = [];
+    const dots = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff }), 4 * 6 * 8);
+    let n = 0;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    for (let f = 0; f < 4; f++) {
+      const ry = (f * Math.PI) / 2;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry);
+      for (let i = 0; i < 6; i++) {
+        for (let j = 0; j < 8; j++) {
+          const lx = -0.6 + i * 0.24;
+          const ly = 0.5 + j * 0.32;
+          const p = new THREE.Vector3(lx, ly, 0.91).applyQuaternion(q).add(new THREE.Vector3(d.x, 0, d.z));
+          m.compose(p, q, new THREE.Vector3(1, 1, 1));
+          dots.setMatrixAt(n, m);
+          lights.push(n);
+          n++;
+        }
+      }
+    }
+    scene.add(dots);
+    const cols = ['#5be37a', '#5be37a', '#ffc93c', '#4fa8ff', '#1d2733'].map((c) => new THREE.Color(c));
+    let last = -1;
+    animated.push((t) => {
+      const tick = Math.floor(t * 6);
+      if (tick === last) return;
+      last = tick;
+      for (const i of lights) dots.setColorAt(i, cols[Math.floor(Math.abs(Math.sin(i * 12.9898 + tick * 0.37) * 43758.5453)) % cols.length]);
+      dots.instanceColor.needsUpdate = true;
+    });
+  },
   vat(k, d) {
     k.cyl(0.75, 0.7, 1.1, '#8d99a6', { x: d.x, z: d.z }, 18);
     k.cyl(0.78, 0.78, 0.08, '#5d6f86', { x: d.x, y: 1.1, z: d.z }, 18);
@@ -348,6 +484,38 @@ const CLUTTER = {
   },
 };
 
+// Painted guide arrows on the break-room floor, one colour per wing, from the
+// spawn point to that wing's door.
+function guideStripes(k) {
+  const hub = LAYOUT.zones.find((z) => !z.puzzle);
+  if (!hub) return;
+  const sp = LAYOUT.spawn;
+  const inHub = (x, z) => x >= hub.rect.minX && x <= hub.rect.maxX && z >= hub.rect.minZ && z <= hub.rect.maxZ;
+  for (const z of LAYOUT.zones.filter((z) => z.puzzle)) {
+    for (const w of LAYOUT.walls) {
+      for (const c of w.doors ?? []) {
+        const door = w.x === undefined ? { x: c, z: w.z } : { x: w.x, z: c };
+        const r = z.rect;
+        const onZone = w.x === undefined ? (w.z === r.minZ || w.z === r.maxZ) && c > r.minX && c < r.maxX : (w.x === r.minX || w.x === r.maxX) && c > r.minZ && c < r.maxZ;
+        const onHub = w.x === undefined ? (w.z === hub.rect.minZ || w.z === hub.rect.maxZ) && c > hub.rect.minX && c < hub.rect.maxX : (w.x === hub.rect.minX || w.x === hub.rect.maxX) && c > hub.rect.minZ && c < hub.rect.maxZ;
+        if (!onZone || !onHub) continue;
+        const dx = door.x - sp.x;
+        const dz = door.z - sp.z;
+        const len = Math.hypot(dx, dz);
+        const ux = dx / len;
+        const uz = dz / len;
+        const ry = Math.atan2(ux, uz);
+        for (let t = 2.2; t < len - 0.6; t += 1.1) {
+          const x = sp.x + ux * t;
+          const zz = sp.z + uz * t;
+          if (!inHub(x, zz)) continue;
+          k.shard([[-0.32, 0.1], [0, -0.22], [0.32, 0.1], [0.32, 0.3], [0, 0.02], [-0.32, 0.3]], 0.006, z.color, { x, y: 0.004, z: zz, ry });
+        }
+      }
+    }
+  }
+}
+
 // ---- Textures -------------------------------------------------------------------
 
 function tileTexture() {
@@ -402,7 +570,7 @@ function blotchTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-function canvasPlane(w, h, pxPerM = 128) {
+function canvasPlane(w, h, pxPerM = 128, doubleSided = true) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(w * pxPerM);
   canvas.height = Math.round(h * pxPerM);
@@ -415,7 +583,14 @@ function canvasPlane(w, h, pxPerM = 128) {
   const front = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   back.rotation.y = Math.PI;
-  mesh.add(front, back);
+  back.position.z = -0.06;
+  mesh.add(front);
+  if (doubleSided) {
+    mesh.add(back);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.04), new THREE.MeshBasicMaterial({ color: 0x16211d }));
+    frame.position.z = -0.03;
+    mesh.add(frame);
+  }
   return { canvas, tex, mesh, g: canvas.getContext('2d') };
 }
 
@@ -429,9 +604,20 @@ function zoneSigns(scene, zone) {
       // Is this doorway on the zone's edge?
       const onEdge = w.x === undefined ? (w.z === r.minZ || w.z === r.maxZ) && c > r.minX && c < r.maxX : (w.x === r.minX || w.x === r.maxX) && c > r.minZ && c < r.maxZ;
       if (!onEdge) continue;
-      const b = canvasPlane(3.2, 0.9);
+      // Hang the sign just inside the zone, facing out, so you read it as you
+      // approach the door. Single-sided: from inside the zone it's invisible,
+      // and the neighbouring zone's sign (facing you) shows instead.
+      const b = canvasPlane(3.2, 0.9, 128, false);
+      if (w.x !== undefined) {
+        const sx = Math.sign((r.minX + r.maxX) / 2 - w.x);
+        p.x += sx * 0.45;
+        b.mesh.rotation.y = -sx * (Math.PI / 2);
+      } else {
+        const sz = Math.sign((r.minZ + r.maxZ) / 2 - w.z);
+        p.z += sz * 0.45;
+        b.mesh.rotation.y = sz > 0 ? Math.PI : 0;
+      }
       b.mesh.position.set(p.x, 3.1, p.z);
-      if (w.x !== undefined) b.mesh.rotation.y = Math.PI / 2;
       scene.add(b.mesh);
       // Hanging wires.
       for (const s of [-1, 1]) {
