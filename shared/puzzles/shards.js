@@ -137,7 +137,7 @@ export function generate(seed, tier) {
 
 // A shuffled, jittered grid over the right-hand side of the table, one cell
 // per shard, so loose shards start apart instead of piled on each other.
-const SCATTER = { minX: 480, maxX: BOARD.w - 70, minY: 70, maxY: BOARD.h - 70 };
+const SCATTER = { minX: 450, maxX: BOARD.w - 60, minY: 60, maxY: BOARD.h - 60 };
 function scatterCells(r, n) {
   const w = SCATTER.maxX - SCATTER.minX;
   const h = SCATTER.maxY - SCATTER.minY;
@@ -146,7 +146,7 @@ function scatterCells(r, n) {
   const cw = w / cols;
   const ch = h / rows;
   const cells = [];
-  for (let a = 0; a < rows; a++) for (let b = 0; b < cols; b++) cells.push({ x: SCATTER.minX + (b + 0.5) * cw, y: SCATTER.minY + (a + 0.5) * ch, jx: cw * 0.18, jy: ch * 0.18 });
+  for (let a = 0; a < rows; a++) for (let b = 0; b < cols; b++) cells.push({ x: SCATTER.minX + (b + 0.5) * cw, y: SCATTER.minY + (a + 0.5) * ch, jx: cw * 0.08, jy: ch * 0.08 });
   return r.shuffle(cells);
 }
 

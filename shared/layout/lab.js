@@ -131,6 +131,8 @@ export const LAYOUT = {
     { id: 'crate-hub-1', type: 'crate', x: -14.6, z: 24.4, w: 1.4, d: 1.4, h: 1.4 },
     { id: 'crate-hub-2', type: 'crate', x: -13.1, z: 24.8, w: 1.0, d: 1.0, h: 0.9 },
     { id: 'lockers', type: 'lockers', x: 4.5, z: 25.6, w: 4, d: 0.6, h: 2.0 },
+    { id: 'shelf-hub-3', type: 'shelf', x: -3.2, z: 10.5, w: 3, d: 0.6, h: 2.0 },
+    { id: 'shelf-hub-4', type: 'shelf', x: 3.2, z: 10.5, w: 3, d: 0.6, h: 2.0 },
     { id: 'lockers-2', type: 'lockers', x: 0.3, z: 25.6, w: 4, d: 0.6, h: 2.0 },
     { id: 'mop-2', type: 'mopBucket', x: 10.6, z: 23.6, w: 0.5, d: 0.5, h: 0.45 },
     { id: 'crate-hub-3', type: 'crate', x: 13.5, z: 25.1, w: 1.0, d: 1.0, h: 0.9 },

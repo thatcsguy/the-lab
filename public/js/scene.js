@@ -105,7 +105,29 @@ export function buildLab() {
   }
   for (const d of BUILT.decor) DECOR[d.kind]?.(kit, d, animated, scene);
   guideStripes(kit);
-  for (const c of BUILT.clutter) CLUTTER[c.kind]?.(kit, c);
+  // Solid clutter stays put (it blocks movement). Loose mess (puddles, cable
+  // heaps, litter) goes into four buckets per zone that disappear as the zone
+  // gets cleaner.
+  const messBuckets = {};
+  const looseKits = {};
+  let looseN = 0;
+  for (const c of BUILT.clutter) {
+    if (c.solid) {
+      CLUTTER[c.kind]?.(kit, c);
+      continue;
+    }
+    looseKits[c.zone] ??= [new Kit(), new Kit(), new Kit(), new Kit()];
+    CLUTTER[c.kind]?.(looseKits[c.zone][looseN++ % 4], c);
+  }
+  for (const [zid, kits] of Object.entries(looseKits)) {
+    messBuckets[zid] = kits.map((kk) => {
+      const g = new THREE.Group();
+      const geo = kk.build();
+      g.add(new THREE.Mesh(geo, toonVC), new THREE.Mesh(geo, outlineMaterial(0.014)));
+      scene.add(g);
+      return g;
+    });
+  }
 
   const staticGeo = kit.build();
   scene.add(new THREE.Mesh(staticGeo, toonVC));
@@ -176,12 +198,14 @@ export function buildLab() {
       hemi.intensity = DIRTY.hemi + (CLEAN.hemi - DIRTY.hemi) * k;
       for (const [id, z] of Object.entries(p.zones)) {
         if (grime[id]) grime[id].opacity = 0.3 * (1 - z.frac);
+        messBuckets[id]?.forEach((g, k) => (g.visible = z.frac < (k + 1) * 0.22));
         signs[id]?.set(z.solved, z.count);
       }
       board.set(p);
     },
-    update(t, dt) {
+    update(t, dt, camPos) {
       alarm.update(dt);
+      if (camPos) for (const s of Object.values(signs)) s.fade(camPos);
       for (const fn of animated) fn(t, dt);
     },
   };
@@ -608,7 +632,9 @@ function zoneSigns(scene, zone) {
       // Hang the sign just inside the zone, facing out, so you read it as you
       // approach the door. Single-sided: from inside the zone it's invisible,
       // and the neighbouring zone's sign (facing you) shows instead.
-      const b = canvasPlane(3.8, 0.95, 128, false);
+      const b = canvasPlane(2.8, 0.7, 176, false);
+      b.mat = b.mesh.children[0].material;
+      b.mat.transparent = true;
       if (w.x !== undefined) {
         const sx = Math.sign((r.minX + r.maxX) / 2 - w.x);
         p.x += sx * 0.45;
@@ -618,13 +644,13 @@ function zoneSigns(scene, zone) {
         p.z += sz * 0.45;
         b.mesh.rotation.y = sz > 0 ? Math.PI : 0;
       }
-      const SY = 3.35;
+      const SY = 4.15;
       b.mesh.position.set(p.x, SY, p.z);
       scene.add(b.mesh);
       // Hanging wires.
       for (const s of [-1, 1]) {
-        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, ROOM.height - SY - 0.5), new THREE.MeshBasicMaterial({ color: 0x222222 }));
-        wire.position.set(p.x + (w.x === undefined ? s * 1.8 : 0), (ROOM.height + SY + 0.5) / 2, p.z + (w.x === undefined ? 0 : s * 1.8));
+        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, ROOM.height - SY - 0.35), new THREE.MeshBasicMaterial({ color: 0x222222 }));
+        wire.position.set(p.x + (w.x === undefined ? s * 1.3 : 0), (ROOM.height + SY + 0.35) / 2, p.z + (w.x === undefined ? 0 : s * 1.3));
         scene.add(wire);
       }
       boards.push(b);
@@ -655,16 +681,27 @@ function zoneSigns(scene, zone) {
       // Full-width progress bar along the bottom edge.
       const bx = 52;
       const bw = W - bx - 24;
-      g.fillStyle = '#2c3a34';
-      g.fillRect(bx, H - 22, bw, 10);
-      g.fillStyle = zone.color;
-      g.fillRect(bx, H - 22, (bw * solved) / Math.max(1, count), 10);
+      if (solved > 0) {
+        g.fillStyle = '#2c3a34';
+        g.fillRect(bx, H - 22, bw, 10);
+        g.fillStyle = zone.color;
+        g.fillRect(bx, H - 22, (bw * solved) / Math.max(1, count), 10);
+      }
       b.tex.needsUpdate = true;
     }
   };
   draw(0, zone.count);
   let last = '';
   return {
+    // Fade a board out as you walk under it, so it doesn't hide the room.
+    fade(cam) {
+      for (const b of boards) {
+        const d = Math.hypot(cam.x - b.mesh.position.x, cam.z - b.mesh.position.z);
+        const t = Math.min(1, Math.max(0, (d - 5) / 4));
+        b.mat.opacity = t * t * (3 - 2 * t);
+        b.mesh.visible = b.mat.opacity > 0.02;
+      }
+    },
     set(solved, count) {
       const k = `${solved}/${count}`;
       if (k === last) return;
@@ -807,7 +844,7 @@ function wallArt(scene) {
   const dec = zone('dec');
   const pat = zone('pat');
   const shd = zone('shd');
-  if (dec) add(wallDecal(18, 2.2, stencil(dec.name.toUpperCase(), dec.color)), minX + E, 3.6, 0, Math.PI / 2);
+  if (dec) add(wallDecal(18, 2.2, stencil(dec.name.toUpperCase(), dec.color)), minX + E, 3.6, 6.5, Math.PI / 2);
   if (pat) add(wallDecal(18, 2.2, stencil(pat.name.toUpperCase(), pat.color)), maxX - E, 3.6, 0, -Math.PI / 2);
   if (shd) add(wallDecal(18, 2.2, stencil(shd.name.toUpperCase(), shd.color)), 0, 3.6, minZ + E, 0);
   // Safety posters along the walls, above the wainscot.
@@ -825,7 +862,7 @@ function wallArt(scene) {
   P(decant, -36, ROOM.maxZ - E, Math.PI);
   P(wet, -24, ROOM.maxZ - E, Math.PI);
   P(spill, minX + E, -14, Math.PI / 2);
-  P(decant, minX + E, 14, Math.PI / 2);
+  P(decant, minX + E, 20, Math.PI / 2);
   // Switch Room.
   P(volt, 40, minZ + E, 0);
   P(tidy, 26, minZ + E, 0);
