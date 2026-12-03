@@ -17,6 +17,7 @@ import { caseSlots, slotLocal } from '/shared/library/shelf.js';
 import { paintCover, paintSpine, paintPlain } from './book-art.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const FWD = new THREE.Vector3(0, 0, 1);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 // Atlas cells: cover | spine (up to SPINE_W, drawn at the book's own aspect) | back + pages.
@@ -200,6 +201,42 @@ export function buildBooks(scene, { anchorOf }) {
   }
   const hero = buildHero(scene);
 
+  // Clean footprints in the shelf dust, one per gap a book belongs in. They
+  // show where each volume sits and how thick it is; hovering brightens one.
+  const markList = [];
+  CASE_SLOTS.forEach((list, c) => {
+    if (BUILT.bookcases[c].kind === 'trolley') return;
+    list.forEach((sl, s) => markList.push({ c, s }));
+  });
+  const markIdx = new Map(markList.map((m, i) => [`${m.c}:${m.s}`, i]));
+  const marks = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ color: '#ffffff', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    markList.length,
+  );
+  const MARK = new THREE.Color('#a98558');
+  const MARK_HOT = new THREE.Color('#ffe7a8');
+  const markM = markList.map(({ c, s }) => {
+    const sl = CASE_SLOTS[c][s];
+    const L = slotLocal(BUILT.bookcases[c], sl, sl.home);
+    const B = BOOKS[sl.home];
+    return new THREE.Matrix4().compose(new THREE.Vector3(L.x, L.y + 0.0015, L.z + 0.004), new THREE.Quaternion(), new THREE.Vector3(Math.max(0.012, sl.w - 0.004), 1, B.d + 0.008)).premultiply(caseM[c]);
+  });
+  markList.forEach((m, i) => {
+    marks.setMatrixAt(i, markM[i]);
+    marks.setColorAt(i, MARK);
+  });
+  marks.frustumCulled = false;
+  scene.add(marks);
+  const occupied = new Map(); // "c:s" -> book
+  let hotMark = -1;
+  function showMark(c, s) {
+    const i = markIdx.get(`${c}:${s}`);
+    if (i === undefined) return;
+    marks.setMatrixAt(i, occupied.has(`${c}:${s}`) ? ZERO : markM[i]);
+    marks.instanceMatrix.needsUpdate = true;
+  }
+
   // Focus glow under the pile you'd lift from.
   const focusMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.75, 0.75).rotateX(-Math.PI / 2),
@@ -264,6 +301,12 @@ export function buildBooks(scene, { anchorOf }) {
       return true;
     }
     slotWorld(st[1], st[2], it.b, { pos: tp, quat: tq });
+    if (CASE_SLOTS[st[1]][st[2]]?.home !== it.b) {
+      // Not where it belongs: it never quite seats, standing proud and leaning.
+      const lean = ((it.b * 13) % 2 ? 1 : -1) * 0.07;
+      tp.add(sv.set(0, 0.004, 0.035).applyQuaternion(caseQ[st[1]]));
+      tq.multiply(q2.setFromAxisAngle(FWD, lean));
+    }
     return true;
   }
 
@@ -304,11 +347,28 @@ export function buildBooks(scene, { anchorOf }) {
     hero,
     books,
     slotWorld,
+    // Brighten the footprint of the gap under the pointer (-1 = none).
+    hoverMark(c, s) {
+      const i = c >= 0 ? markIdx.get(`${c}:${s}`) ?? -1 : -1;
+      if (i === hotMark) return;
+      if (hotMark >= 0) marks.setColorAt(hotMark, MARK);
+      if (i >= 0) marks.setColorAt(i, MARK_HOT);
+      hotMark = i;
+      marks.instanceColor.needsUpdate = true;
+    },
     setState(b, st, how = 'glide', from = null) {
       const it = books[b];
       const first = !it.st;
       const wasHeld = it.st?.[0] === 1;
+      if (it.st?.[0] === 2 && occupied.get(`${it.st[1]}:${it.st[2]}`) === b) {
+        occupied.delete(`${it.st[1]}:${it.st[2]}`);
+        showMark(it.st[1], it.st[2]);
+      }
       it.st = st;
+      if (st[0] === 2) {
+        occupied.set(`${st[1]}:${st[2]}`, b);
+        showMark(st[1], st[2]);
+      }
       if (st[0] === 1 || wasHeld) restack();
       if (st[0] !== 1) it.override = null;
       if (first || how === 'snap') {

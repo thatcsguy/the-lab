@@ -872,8 +872,21 @@ export function paintCover(g, b, x, y, w, h) {
   const picTop = volY + 6 * u;
   const picBot = authorY - 10 * u - subBlock;
   if (pic && picBot - picTop > 18 * u) {
-    const r = Math.min(20 * u, (picBot - picTop) / 2 - 2 * u);
-    drawIcon(g, pic, cx, (picTop + picBot) / 2, r, ink);
+    const r = Math.min(27 * u, (picBot - picTop) / 2 - 1.5 * u);
+    const cy = (picTop + picBot) / 2;
+    if (L.design === 'frame' || L.design === 'corners') {
+      // A stamped medallion: the motif in the cover colour on an inked disc.
+      g.fillStyle = ink;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = L.bg;
+      g.lineWidth = 1.2 * u;
+      g.beginPath();
+      g.arc(cx, cy, r - 2.2 * u, 0, Math.PI * 2);
+      g.stroke();
+      drawIcon(g, pic, cx, cy, r * 0.68, L.bg);
+    } else drawIcon(g, pic, cx, cy, r, ink);
   }
   // Subtitle.
   g.fillStyle = ink;
@@ -946,11 +959,13 @@ export function paintSpine(g, b, x, y, w, h) {
   const vt = fitText(g, roman(book.vol), nb * 0.85, 7 * u, 1, (sz) => `700 ${sz}px ${SERIF}`, 2);
   g.font = `700 ${vt.size}px ${SERIF}`;
   g.fillText(roman(book.vol), x + w / 2, y + 79.5 * u);
-  // Easy series carry the field emblem at the head.
+  // Easy series carry the field emblem at the head, medium ones their own
+  // cover motif (which may mislead), hard ones nothing.
   let top = 11 * u;
-  if (s.tier === 'easy' || field.overdue) {
+  const icon = s.tier === 'easy' || field.overdue ? field.emblem : s.tier === 'medium' ? L.motif : null;
+  if (icon) {
     const r = Math.min(w * 0.33, 4.2 * u);
-    drawIcon(g, field.emblem, x + w / 2, y + 15 * u, r, ink);
+    drawIcon(g, icon, x + w / 2, y + 15 * u, r, ink);
     top = 21 * u;
   }
   // Title, rotated to read top to bottom.
@@ -993,12 +1008,12 @@ export function paintPlaque(g, field, w, h) {
     g.fill();
   }
   const ink = '#2a1c0c';
-  drawIcon(g, F.emblem, h * 0.62, h / 2, h * 0.27, ink);
+  drawIcon(g, F.emblem, h * 0.62, h / 2, h * 0.3, ink);
   g.fillStyle = ink;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   const name = F.overdue ? 'Please Return' : F.name;
-  const t = fitText(g, name, w - h * 1.35, h * 0.42, 2, (sz) => `italic 700 ${sz}px ${SERIF}`, 6);
+  const t = fitText(g, name, w - h * 1.3, h * 0.5, 2, (sz) => `italic 700 ${sz}px ${SERIF}`, 6);
   g.font = `italic 700 ${t.size}px ${SERIF}`;
   const lh = t.size * 1.05;
   t.lines.forEach((ln, i) => g.fillText(ln, w / 2 + h * 0.32, h / 2 + (i - (t.lines.length - 1) / 2) * lh));

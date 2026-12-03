@@ -110,7 +110,7 @@ export const LAYOUT = {
       { x: 36.6, z: 23.9, n: 2 },
       { x: 44.4, z: 24.2, n: 1 },
     ],
-    pileSizes: { 1: 0.3, 2: 0.3, 3: 0.25, 4: 0.15 },
+    pileSizes: { 3: 0.3, 4: 0.3, 5: 0.25, 6: 0.15 },
   },
 
   // Hand-placed furniture: x/z centre, w (x size), d (z size), h (height).

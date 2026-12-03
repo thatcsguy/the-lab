@@ -541,7 +541,7 @@ export function generateMess(L) {
       const t = p.on !== undefined ? tables[p.on] : null;
       bookSpots.push({ x: p.x, y: t ? t.h : 0, z: p.z, ry: r() * Math.PI * 2, n: p.n });
     }
-    const loose = BOOKS.length - SERIES.length; // one volume of every series is already shelved
+    const loose = BOOKS.length - SERIES.filter((x) => x.tier !== 'hard').length; // one volume of each easy/medium series starts shelved
     let have = bookSpots.reduce((a, s) => a + s.n, 0);
     const sizes = Object.entries(LIB.pileSizes).map(([k, w]) => [Number(k), w]);
     const far = (x, z, d) => bookSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= d) && itemSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= 0.7);
@@ -566,6 +566,9 @@ export function generateMess(L) {
       if (core[cell] || resv[cell]) continue;
       if (Math.hypot(x - spawn.x, z - spawn.z) < 2.5) continue;
       if (inRect(hub, x, z) && r() > 0.3) continue;
+      // The Doctor mostly reads near the reading room: far corners get fewer piles.
+      const libD = Math.hypot(x - (LIB.rect.minX + LIB.rect.maxX) / 2, z - (LIB.rect.minZ + LIB.rect.maxZ) / 2);
+      if (libD > 30 && r() < Math.min(0.75, (libD - 30) / 30)) continue;
       if (k < 0.5) {
         if (!grid.any(core, { x, z, w: 0.35, d: 0.35 }, 0.25) || grid.any(core, { x, z, w: 0.3, d: 0.3 }, 0)) continue;
         if (!reachable(x, z, 1.0)) continue;

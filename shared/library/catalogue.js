@@ -215,7 +215,7 @@ export const SERIES = [
     ['Erosion', 'Glaciers', 'Mountains Rising', 'Continental Drift', 'Volcanoes, Eventually']),
   S('geo', 'Crystals Grown at Home', 'Miss Opal Featherstone', 'hard',
     { bg: '#7fb3c9', ink: '#14242c', design: 'corners', motif: 'teacup', h: 0.22, d: 0.15, t: 0.04 },
-    ['Salt', 'Sugar', 'Alum', 'Copper Sulphate (Blue!)']),
+    ['Geodes on the Windowsill', 'Salt', 'Alum', 'Quartz from the Garden Path']),
   S('geo', 'Fossils, and the Patience They Require', 'Rev. Mildred Coombe', 'medium',
     { bg: '#b49a6a', ink: '#2a2014', design: 'plain', motif: 'shell', h: 0.27, d: 0.19, t: 0.05 },
     ['Ammonites', 'Trilobites', 'Ferns in Stone', 'Fish in Stone', 'The Big Bones', 'Footprints']),
@@ -263,6 +263,9 @@ function jitter(a, b) {
   return ((h >>> 8) & 0xffff) / 0xffff;
 }
 
+// Books read as solid volumes on the shelf, not pamphlets.
+const THICK = 1.65;
+
 // Every book. `id` is its index here; `series` and `vol` (0-based) say where it goes.
 export const BOOKS = [];
 SERIES.forEach((s, si) => {
@@ -278,7 +281,7 @@ SERIES.forEach((s, si) => {
       sub,
       h: s.look.h,
       d: s.look.d,
-      t: Math.round((s.look.t * (0.82 + 0.36 * jitter(si, v))) * 1000) / 1000,
+      t: Math.round((s.look.t * THICK * (0.82 + 0.36 * jitter(si, v))) * 1000) / 1000,
     };
     BOOKS.push(b);
     s.books.push(b.id);

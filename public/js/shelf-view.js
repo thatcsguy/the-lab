@@ -127,7 +127,9 @@ export class ShelfView extends HandsBase {
     this.pending = -1;
     this.open_ = true;
     this.hero.has = false;
-    this.camY = 1.3;
+    // Start at the top, under the brass plaque, until the pointer moves.
+    this.camY = this.kind === 'trolley' ? 1.3 : this.D.h + 0.04 - 1.32 * Math.tan((25 * Math.PI) / 180);
+    this.still = true;
     this.lastPose = this.pose();
   }
 
@@ -144,6 +146,7 @@ export class ShelfView extends HandsBase {
   unhover() {
     if (this.hover?.kind === 'pull' || this.hover?.kind === 'locked') this.books.setOverride(this.hover.b, null, null, true);
     this.hover = null;
+    this.books.hoverMark(-1);
   }
 
   // Pointer in case-local coordinates on the front plane.
@@ -184,6 +187,7 @@ export class ShelfView extends HandsBase {
     if (same(next, this.hover)) return;
     this.unhover();
     this.hover = next;
+    this.books.hoverMark(next?.kind === 'place' ? this.c : -1, next?.s ?? -1);
     if (next && (next.kind === 'pull' || next.kind === 'locked')) {
       // Ease the book out of the shelf for a better look.
       const P = this.books.slotWorld(this.c, next.s, next.b);
@@ -262,7 +266,7 @@ export class ShelfView extends HandsBase {
         const ym = bot + ((this.mouse.y + 1) / 2) * (top - bot);
         want = Math.min(top - half, Math.max(bot + half, ym - this.mouse.y * half));
       }
-      this.camY += (want - this.camY) * 0.12;
+      if (!this.still) this.camY += (want - this.camY) * 0.12;
       pos = new THREE.Vector3(this.mouse.x * 0.06, this.camY, this.D.d / 2 + dist).applyMatrix4(this.M);
       at = new THREE.Vector3(this.mouse.x * 0.1, this.camY, this.D.d / 2).applyMatrix4(this.M);
     }
@@ -370,11 +374,11 @@ export class ReadView extends HandsBase {
       this.hero.has = false;
       this.lastSel = sel;
     }
-    placeHands(this.camera, this.books, this.lib.myStack(), sel, { pile: [0.0, -0.215, -0.5] });
+    placeHands(this.camera, this.books, this.lib.myStack(), sel, { pile: [0.0, -0.25, -0.5] });
     for (const b of this.lib.myStack()) this.books.setHidden(b, b === sel);
     if (sel >= 0) {
       this.books.hero.show(sel);
-      _v.set(0, -0.015, -0.4).applyQuaternion(this.camera.quaternion).add(this.camera.position);
+      _v.set(0, -0.005, -0.345).applyQuaternion(this.camera.quaternion).add(this.camera.position);
       _q.copy(this.camera.quaternion).multiply(TILT_BACK).multiply(FACE_ME);
       this.hero.to(this.books.hero.mesh, _v, _q, dt, 16);
     }
@@ -387,6 +391,7 @@ export class ReadView extends HandsBase {
 function canvas(el, view) {
   el.addEventListener('pointermove', (e) => {
     view.ndc(e);
+    view.still = false;
     if (view.isOpen) view.pick();
   });
   el.addEventListener('pointerdown', (e) => {

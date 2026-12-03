@@ -17,7 +17,7 @@ export const PLINTH = { field: 0.1, overdue: 0.1, trolley: 0.12 };
 export const CROWN = { field: 0.36, overdue: 0.3, trolley: 0.18 };
 export const SHELF_T = 0.025;
 export const SIDE = 0.05; // side panel thickness
-export const STACK_MAX = 8; // books you can carry at once
+export const STACK_MAX = 10; // books you can carry at once
 
 // How far in front of the case face the player stands.
 export const CASE_STAND = 0.95;

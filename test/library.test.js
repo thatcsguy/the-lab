@@ -47,7 +47,7 @@ test('reading room: stands reachable, piles reachable, room for every loose book
     assert.ok(BUILT.reach[grid.idx(c.stand.x, c.stand.z)], `${c.id} stand is unreachable`);
   }
   const total = BUILT.bookSpots.reduce((a, s) => a + s.n, 0);
-  assert.equal(total, BOOKS.length - SERIES.length);
+  assert.equal(total, BOOKS.length - ANCHORED);
   for (const s of BUILT.bookSpots) {
     let ok = false;
     grid.each({ x: s.x, z: s.z, w: 0, d: 0 }, 1.2, (k) => (ok = ok || !!BUILT.reach[k]));
@@ -58,6 +58,8 @@ test('reading room: stands reachable, piles reachable, room for every loose book
   for (const s of BUILT.stations) assert.ok(!(s.x > R.minX && s.x < R.maxX && s.z > R.minZ && s.z < R.maxZ), `${s.id} is in the reading room`);
 });
 
+const ANCHORED = SERIES.filter((s) => s.tier !== 'hard').length;
+
 function rig() {
   const sent = [];
   const casts = [];
@@ -67,16 +69,17 @@ function rig() {
   return { lib, sent, casts, player, goTo };
 }
 
-test('library: one volume of each series starts shelved; the rest lie in piles', () => {
+test('library: one volume of each easy/medium series starts shelved; the rest lie in piles', () => {
   const { lib } = rig();
-  assert.equal(lib.preshelved.size, SERIES.length);
+  assert.equal(lib.preshelved.size, ANCHORED);
+  for (const b of lib.preshelved) assert.notEqual(SERIES[BOOKS[b].series].tier, 'hard');
   for (const b of lib.preshelved) {
     const st = lib.state[b];
     assert.equal(st[0], 2);
     assert.ok(isHome(b, st[1], st[2]));
   }
-  assert.equal(lib.state.filter((s) => s[0] === 0).length, BOOKS.length - SERIES.length);
-  assert.deepEqual(lib.progress(), { shelved: 0, total: BOOKS.length - SERIES.length });
+  assert.equal(lib.state.filter((s) => s[0] === 0).length, BOOKS.length - ANCHORED);
+  assert.deepEqual(lib.progress(), { shelved: 0, total: BOOKS.length - ANCHORED });
 });
 
 test('library: take from the top of a pile, shelve anywhere, gold locks, pull out, stack limit, leaving drops', () => {

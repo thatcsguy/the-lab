@@ -31,9 +31,10 @@ export class LibraryManager {
     this.onChange = onChange;
     this.players = players;
     this.r = rng(4321);
-    // One volume of every series is already where it belongs.
+    // One volume of every easy and medium series is already where it belongs.
+    // Hard series start with an empty row, found by deduction and elimination.
     const r = rng(777);
-    this.preshelved = new Set(SERIES.map((s) => s.books[r.int(s.books.length)]));
+    this.preshelved = new Set(SERIES.filter((s) => s.tier !== 'hard').map((s) => s.books[r.int(s.books.length)]));
     this.reset(false);
   }
 
@@ -109,8 +110,10 @@ export class LibraryManager {
   place(player, b, c, s) {
     const stack = this.stackOf(player);
     const at = stack.indexOf(b);
-    if (at < 0 || !this.slots[c] || !Number.isInteger(s) || s < 0 || s >= this.slots[c].length) return;
-    if (!this.near(player, c)) return;
+    if (at < 0 || !this.slots[c] || !Number.isInteger(s) || s < 0 || s >= this.slots[c].length || !this.near(player, c)) {
+      this.send(player, { t: 'lib', err: 'no', c, s });
+      return;
+    }
     if (this.slots[c][s] >= 0) {
       this.send(player, { t: 'lib', err: 'taken', c, s });
       return;
@@ -129,8 +132,10 @@ export class LibraryManager {
     const stack = this.stackOf(player);
     if (!this.slots[c] || !Number.isInteger(s) || s < 0 || s >= this.slots[c].length) return;
     const b = this.slots[c][s];
-    if (b < 0 || isHome(b, c, s) || stack.length >= STACK_MAX || player.holding != null) return;
-    if (!this.near(player, c)) return;
+    if (b < 0 || isHome(b, c, s) || stack.length >= STACK_MAX || player.holding != null || !this.near(player, c)) {
+      this.send(player, { t: 'lib', err: 'no', c, s });
+      return;
+    }
     this.slots[c][s] = -1;
     stack.push(b);
     this.set(b, [1, player.id, stack.length - 1]);
@@ -212,11 +217,17 @@ export class LibraryManager {
 
   serialize(players) {
     const out = {};
+    const heights = new Map(); // carried stacks land as a pile where the carrier stood
     this.state.forEach((st, b) => {
       let s = st;
       if (st[0] === 1) {
         const p = players?.get(st[1]);
-        s = [0, round(p?.x ?? this.initial[b][1]), round(0.06 * st[2]), round(p?.z ?? this.initial[b][3]), 0];
+        const x = round(p?.x ?? this.initial[b][1]);
+        const z = round(p?.z ?? this.initial[b][3]);
+        const key = `${x},${z}`;
+        const y = heights.get(key) ?? 0.001;
+        heights.set(key, y + BOOKS[b].t);
+        s = [0, x, round(y), z, 0];
       }
       if (JSON.stringify(s) !== JSON.stringify(this.initial[b])) out[b] = s;
     });
@@ -233,9 +244,9 @@ export class LibraryManager {
       if (st[0] === 2) {
         const [, c, s] = st;
         if (!this.slots[c] || s < 0 || s >= this.slots[c].length) continue;
+        if (this.slots[c][s] >= 0 && this.slots[c][s] !== b) continue;
         const prev = this.state[b];
         if (prev[0] === 2) this.slots[prev[1]][prev[2]] = -1;
-        if (this.slots[c][s] >= 0 && this.slots[c][s] !== b) continue;
         this.slots[c][s] = b;
       } else if (st[0] === 0) {
         const prev = this.state[b];

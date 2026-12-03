@@ -587,12 +587,13 @@ function fAction(near, nearButton) {
   }
   const carried = myStack().length;
   if (carried) {
+    // A pile at your feet beats a bookcase further off; otherwise the case.
     const c = nearestCase(true);
+    const b = carried < STACK_MAX ? lib.books.nearestLoose(me.x, me.z, me.yaw, TAKE_REACH) : -1;
+    const dB = b >= 0 ? Math.hypot(lib.state[b][1] - me.x, lib.state[b][3] - me.z) : Infinity;
+    const dC = c >= 0 ? Math.hypot(BUILT.bookcases[c].stand.x - me.x, BUILT.bookcases[c].stand.z - me.z) : Infinity;
+    if (b >= 0 && dB < dC) return { kind: 'btake', b };
     if (c >= 0) return { kind: 'case', c };
-    if (carried < STACK_MAX) {
-      const b = lib.books.nearestLoose(me.x, me.z, me.yaw, TAKE_REACH);
-      if (b >= 0) return { kind: 'btake', b };
-    }
     return { kind: 'read' };
   }
   const workable = near && stations.steps[near.idx] < 10;

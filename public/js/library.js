@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
 import { BUILT, LAYOUT } from '/shared/lab-layout.js';
-import { CASE_DIMS, innerOf, rowY, rowPitch, bookendX, SHELF_T } from '/shared/library/shelf.js';
+import { CASE_DIMS, CROWN, innerOf, rowY, rowPitch, bookendX, SHELF_T } from '/shared/library/shelf.js';
+const CROWN_H = (kind) => CROWN[kind];
 import { rng } from '/shared/rng.js';
 import { paintPlaque, SERIF } from './book-art.js';
 import { CASE_SLOTS, caseMatrix } from './books.js';
@@ -238,8 +239,8 @@ export function buildLibrary(scene) {
     }
     kit.at({ x: cab.x, z: cab.z, ry: cab.ry }, (k) => buildCase(k, cab, r));
     // The plaque on the crown.
-    const pw = Math.min(0.78, D.w - 0.16);
-    const ph = pw * 0.3;
+    const pw = Math.min(0.92, D.w - 0.14);
+    const ph = Math.min(pw * 0.3, CROWN_H(cab.kind) - 0.05);
     const plaqueMat = new THREE.MeshToonMaterial({ gradientMap, map: canvasTex(520, 156, (g, W, H) => paintPlaque(g, cab.field, W, H)) });
     const plaque = new THREE.Mesh(plaqueGeo, plaqueMat);
     plaque.scale.set(pw, ph, 1);
