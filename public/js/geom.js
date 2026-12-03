@@ -74,6 +74,16 @@ export class Kit {
     g.rotateX(-Math.PI / 2);
     return this.add(g, color, o);
   }
+  // Run fn(kit) and move/turn everything it added by o = { x, y, z, ry, ... }.
+  at(o, fn) {
+    const n = this.parts.length;
+    fn(this);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0));
+    m.compose(new THREE.Vector3(o.x ?? 0, o.y ?? 0, o.z ?? 0), q, new THREE.Vector3(o.s ?? 1, o.s ?? 1, o.s ?? 1));
+    for (let i = n; i < this.parts.length; i++) this.parts[i].applyMatrix4(m);
+    return this;
+  }
   build() {
     if (!this.parts.length) return new THREE.BufferGeometry();
     const g = mergeGeometries(this.parts, false);

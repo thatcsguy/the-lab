@@ -263,6 +263,11 @@ export function createAvatar(name, color, { showTag = true } = {}) {
   shadow.renderOrder = -1;
   root.add(shadow);
 
+  // Where a carried item sits: in both hands, in front of the chest.
+  const handAnchor = new THREE.Object3D();
+  handAnchor.position.set(0, 1.0, -0.34);
+  root.add(handAnchor);
+
   const tag = textSprite(name, 0.3, 'rgba(22,33,29,0.88)');
   tag.position.y = 2.2;
   if (showTag) root.add(tag);
@@ -286,6 +291,7 @@ export function createAvatar(name, color, { showTag = true } = {}) {
 
   return {
     root,
+    handAnchor,
 
     showEmote(kind, now) {
       if (bubble) root.remove(bubble);
@@ -297,7 +303,7 @@ export function createAvatar(name, color, { showTag = true } = {}) {
 
     // motion: { speed (m/s), backwards (bool), airborne (bool), groundOffset (m below root) }
     animate(dt, motion, now) {
-      const { speed = 0, backwards = false, airborne = false, groundOffset = 0, working = false } = motion;
+      const { speed = 0, backwards = false, airborne = false, groundOffset = 0, working = false, carrying = false } = motion;
       const t = now / 1000;
       const p = blankPose();
       const amt = Math.min(1, speed / 4.5);
@@ -350,6 +356,16 @@ export function createAvatar(name, color, { showTag = true } = {}) {
         p.elbowR = [0.15, 0, 0];
         p.head = [0, Math.sin(t * 0.4 + seed) * 0.12, 0];
         p.bob = b * 0.006;
+      }
+
+      // Carrying something: both hands out in front, whatever the legs do.
+      if (carrying && !airborne) {
+        const sway = speed > 0.2 ? Math.sin(walkPhase) * 0.05 : Math.sin(t * 1.8) * 0.02;
+        p.shoulderL = [0.95 + sway, 0, 0.42];
+        p.shoulderR = [0.95 - sway, 0, -0.42];
+        p.elbowL = [0.75, 0, 0];
+        p.elbowR = [0.75, 0, 0];
+        p.head = [0.18, 0, 0];
       }
 
       if (emote) {

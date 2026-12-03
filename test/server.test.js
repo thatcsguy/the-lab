@@ -221,3 +221,106 @@ test('stations: walking away releases the station', async () => {
   void me;
   a.close();
 });
+
+// ---- The Doctor's Filing System ---------------------------------------------
+
+test('filing: welcome hides the rules; take, drop, wrong spits, right shelves, race, disconnect', async () => {
+  const { BUILT } = await import('../shared/lab-layout.js');
+  const a = await client('Filer');
+  const b = await client('Fetcher');
+  const wa = await a.wait((m) => m.t === 'welcome');
+  const wb = await b.wait((m) => m.t === 'welcome');
+  const f = wa.filing;
+  assert.equal(f.cabs.length, BUILT.cabinets.length);
+  assert.ok(f.items.length > 150);
+  assert.ok(!JSON.stringify(f.cabs).includes('rule'), 'rules must not be sent');
+  const looseIdx = f.st.findIndex((s) => s[0] === 0);
+  const st = f.st[looseIdx];
+  const tp = (c, x, z) => c.send({ t: 'event', kind: 'dev.teleport', data: { x, z, yaw: 0 } });
+  const filMsg = (c, pred) => c.wait((m) => m.t === 'fil' && m.u && pred(m), 3000);
+
+  // Too far: nothing happens.
+  tp(a, st[1] + 6, st[3]);
+  await a.wait((m) => m.t === 'correct');
+  a.send({ t: 'event', kind: 'fil.take', data: { i: looseIdx } });
+  await new Promise((r) => setTimeout(r, 250));
+  assert.ok(!a.msgs.some((m) => m.t === 'fil' && m.u?.some((u) => u[0] === looseIdx && u[1] === 1)));
+
+  // Near: picked up, and the other player can't take it.
+  a.msgs.length = 0;
+  tp(a, st[1] + 0.5, st[3]);
+  await a.wait((m) => m.t === 'correct');
+  a.send({ t: 'event', kind: 'fil.take', data: { i: looseIdx } });
+  await filMsg(a, (m) => m.u.some((u) => u[0] === looseIdx && u[1] === 1 && u[2] === wa.id));
+  tp(b, st[1] + 0.5, st[3]);
+  await b.wait((m) => m.t === 'correct');
+  b.send({ t: 'event', kind: 'fil.take', data: { i: looseIdx } });
+  await new Promise((r) => setTimeout(r, 250));
+  assert.ok(!b.msgs.some((m) => m.t === 'fil' && m.u?.some((u) => u[0] === looseIdx && u[1] === 1 && u[2] === wb.id)));
+
+  // A station can't be claimed with full hands.
+  const stn = STATIONS[0];
+  tp(a, stn.stand.x, stn.stand.z);
+  await new Promise((r) => setTimeout(r, 150));
+  a.send({ t: 'event', kind: 'puz.claim', data: { s: stn.idx } });
+  await a.wait((m) => m.t === 'puz' && m.err === 'hands');
+
+  // Drop lands loose on a walkable spot.
+  a.msgs.length = 0;
+  a.send({ t: 'event', kind: 'fil.drop' });
+  const drop = await filMsg(a, (m) => m.u.some((u) => u[0] === looseIdx && u[1] === 0));
+  const d = drop.u.find((u) => u[0] === looseIdx);
+  assert.ok(BUILT.reach[BUILT.grid.idx(d[2], d[4])], 'dropped somewhere walkable');
+
+  // Pick it up again and ask where it goes.
+  tp(a, d[2] + 0.3, d[4]);
+  await new Promise((r) => setTimeout(r, 150));
+  a.send({ t: 'event', kind: 'fil.take', data: { i: looseIdx } });
+  await filMsg(a, (m) => m.u.some((u) => u[0] === looseIdx && u[1] === 1));
+  a.send({ t: 'event', kind: 'dev.answer' });
+  const ans = (await a.wait((m) => m.t === 'fil' && m.answer)).answer;
+  const cab = BUILT.cabinets[ans.c];
+  tp(a, cab.stand.x, cab.stand.z);
+  await new Promise((r) => setTimeout(r, 150));
+
+  // Wrong slot (another cabinet's free slot is wrong for sure): spat out.
+  const other = BUILT.cabinets.find((c) => c.idx !== ans.c && Math.hypot(c.stand.x - cab.stand.x, c.stand.z - cab.stand.z) < 30) ?? cab;
+  // Place into a taken slot first: refused, item stays held.
+  const takenSlot = f.st.find((s) => s[0] === 2 && s[1] === ans.c);
+  a.send({ t: 'event', kind: 'fil.place', data: { c: ans.c, s: takenSlot[2] } });
+  await a.wait((m) => m.t === 'fil' && m.err === 'taken');
+  // Wrong compartment of the right cabinet: spat out.
+  const g = f.cabs[ans.c].grid;
+  const { compOf } = await import('../shared/filing/cabinet.js');
+  const occupied = new Set(f.st.filter((s) => s[0] === 2 && s[1] === ans.c).map((s) => s[2]));
+  const wrong = [...Array(g.PR * g.PC).keys()].find((s) => !occupied.has(s) && compOf(g, s) !== compOf(g, ans.s));
+  a.msgs.length = 0;
+  a.send({ t: 'event', kind: 'fil.place', data: { c: ans.c, s: wrong } });
+  const spit = await a.wait((m) => m.t === 'fil' && m.fx?.some((x) => x[0] === looseIdx && x[1] === 'spit'), 3000);
+  const sp = spit.u.find((u) => u[0] === looseIdx);
+  assert.equal(sp[1], 0);
+  assert.ok(BUILT.reach[BUILT.grid.idx(sp[2], sp[4])], 'spat out somewhere walkable');
+  void other;
+
+  // Fetch it and shelve it properly.
+  tp(a, sp[2] + 0.3, sp[4]);
+  await new Promise((r) => setTimeout(r, 150));
+  a.send({ t: 'event', kind: 'fil.take', data: { i: looseIdx } });
+  await filMsg(a, (m) => m.u.some((u) => u[0] === looseIdx && u[1] === 1));
+  tp(a, cab.stand.x, cab.stand.z);
+  await new Promise((r) => setTimeout(r, 150));
+  a.send({ t: 'event', kind: 'fil.place', data: { c: ans.c, s: ans.s } });
+  await a.wait((m) => m.t === 'fil' && m.fx?.some((x) => x[0] === looseIdx && x[1] === 'ok'), 3000);
+
+  // Disconnect while carrying: the item drops where you stood.
+  const next = f.st.findIndex((s, i) => s[0] === 0 && i !== looseIdx);
+  const ns = f.st[next];
+  tp(b, ns[1] + 0.4, ns[3]);
+  await new Promise((r) => setTimeout(r, 150));
+  b.send({ t: 'event', kind: 'fil.take', data: { i: next } });
+  await filMsg(a, (m) => m.u.some((u) => u[0] === next && u[1] === 1));
+  b.close();
+  await filMsg(a, (m) => m.u.some((u) => u[0] === next && u[1] === 0));
+  a.send({ t: 'event', kind: 'dev.reset' });
+  a.close();
+});

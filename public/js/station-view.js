@@ -112,7 +112,7 @@ export class StationView {
     group.applyMatrix4(this.stations.matrixOf(station.idx));
     this.group = group;
     this.stations.setActive(station.idx);
-    const zone = LAYOUT.zones.find((z) => z.id === station.zone);
+    const zone = LAYOUT.jobs.find((z) => z.id === station.job);
     this.mod = PUZZLE_3D[station.type].mount({
       group,
       view: msg.view,

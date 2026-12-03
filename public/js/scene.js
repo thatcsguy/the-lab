@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { ROOM, FURNITURE, BUILT, LAYOUT } from '/shared/lab-layout.js';
 import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
 import { PALETTE } from '/shared/puzzles/palette.js';
-import { rng } from '/shared/rng.js';
+import { rng, hashString } from '/shared/rng.js';
 
 const C = PALETTE.map((p) => p.hex);
 const DIRTY = { bg: new THREE.Color('#0d1311'), hemi: 1.25 };
@@ -22,42 +22,46 @@ export function buildLab() {
   const D = ROOM.maxZ - ROOM.minZ;
   const cx = (ROOM.minX + ROOM.maxX) / 2;
   const cz = (ROOM.minZ + ROOM.maxZ) / 2;
+  const hub = LAYOUT.hub.rect;
 
   // ---- Lighting -------------------------------------------------------------
+  // Plain work lights in a grid (no colour-coded wings any more), plus a warm
+  // lamp over the break room.
   const hemi = new THREE.HemisphereLight(0xdff5ea, 0x2c3a33, DIRTY.hemi);
   scene.add(hemi);
   const key = new THREE.DirectionalLight(0xfff4e0, 0.9);
   key.position.set(10, 20, 14);
   scene.add(key);
-  for (const z of LAYOUT.zones) {
-    const r = z.rect;
-    const col = new THREE.Color(z.color ?? '#ffe2b0');
-    const xs = r.maxX - r.minX > 20 ? [r.minX + (r.maxX - r.minX) * 0.3, r.minX + (r.maxX - r.minX) * 0.7] : [(r.minX + r.maxX) / 2];
-    const zs = r.maxZ - r.minZ > 30 ? [r.minZ + (r.maxZ - r.minZ) * 0.3, r.minZ + (r.maxZ - r.minZ) * 0.7] : [(r.minZ + r.maxZ) / 2];
-    for (const x of xs) {
-      for (const zz of zs) {
-        const l = new THREE.PointLight(col.clone().lerp(new THREE.Color('#ffffff'), 0.55), 30, 24, 1.4);
-        l.position.set(x, ROOM.height - 0.8, zz);
-        scene.add(l);
-      }
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 2; j++) {
+      const x = ROOM.minX + W * (0.14 + i * 0.24);
+      const z = ROOM.minZ + D * (j ? 0.68 : 0.27);
+      if (j && x > hub.minX - 4 && x < hub.maxX + 4) continue;
+      const l = new THREE.PointLight(i % 2 ? 0xfff0d8 : 0xe6fff2, 30, 26, 1.4);
+      l.position.set(x, ROOM.height - 0.8, z);
+      scene.add(l);
     }
   }
+  const nook = new THREE.PointLight(0xffe2b0, 28, 20, 1.4);
+  nook.position.set((hub.minX + hub.maxX) / 2, ROOM.height - 1, (hub.minZ + hub.maxZ) / 2);
+  scene.add(nook);
 
   // ---- Floor ------------------------------------------------------------------
   const floorTex = tileTexture();
   floorTex.repeat.set(W / 2, D / 2);
-  for (const z of LAYOUT.zones) {
-    const r = z.rect;
-    const tint = z.floor ? new THREE.Color(z.floor) : new THREE.Color('#7c8a84').lerp(new THREE.Color(z.color ?? '#c9b48a'), 0.18);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshToonMaterial({ color: '#7c8a84', map: floorTex, gradientMap }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(cx, 0, cz);
+  scene.add(floor);
+  shell.push(floor);
+  {
     const tex = floorTex.clone();
     tex.needsUpdate = true;
-    tex.repeat.set((r.maxX - r.minX) / 2, (r.maxZ - r.minZ) / 2);
-    const mat = new THREE.MeshToonMaterial({ color: tint, map: tex, gradientMap });
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(r.maxX - r.minX, r.maxZ - r.minZ), mat);
+    tex.repeat.set((hub.maxX - hub.minX) / 2, (hub.maxZ - hub.minZ) / 2);
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(hub.maxX - hub.minX, hub.maxZ - hub.minZ), new THREE.MeshToonMaterial({ color: LAYOUT.hub.floor, map: tex, gradientMap }));
     f.rotation.x = -Math.PI / 2;
-    f.position.set((r.minX + r.maxX) / 2, 0, (r.minZ + r.maxZ) / 2);
+    f.position.set((hub.minX + hub.maxX) / 2, 0.003, (hub.minZ + hub.maxZ) / 2);
     scene.add(f);
-    shell.push(f);
   }
 
   // ---- Ceiling and outer walls -----------------------------------------------
@@ -83,55 +87,34 @@ export function buildLab() {
 
   // ---- Static furniture, merged -------------------------------------------------
   const kit = new Kit();
-  // Wainscot and a coloured stripe around the outer walls, per zone.
-  for (const z of LAYOUT.zones) {
-    const r = z.rect;
-    const col = z.color ?? '#c9b48a';
-    const segs = [];
-    if (r.minZ === ROOM.minZ) segs.push([(r.minX + r.maxX) / 2, ROOM.minZ + 0.05, r.maxX - r.minX, 0.1]);
-    if (r.maxZ === ROOM.maxZ) segs.push([(r.minX + r.maxX) / 2, ROOM.maxZ - 0.05, r.maxX - r.minX, 0.1]);
-    if (r.minX === ROOM.minX) segs.push([ROOM.minX + 0.05, (r.minZ + r.maxZ) / 2, 0.1, r.maxZ - r.minZ]);
-    if (r.maxX === ROOM.maxX) segs.push([ROOM.maxX - 0.05, (r.minZ + r.maxZ) / 2, 0.1, r.maxZ - r.minZ]);
-    for (const [x, zz, w, d] of segs) {
-      kit.box(w, 1.1, d, '#46544d', { x, z: zz });
-      kit.box(w + 0.02, 0.16, d + 0.02, col, { x, y: 1.1, z: zz });
-    }
+  // Wainscot and a stripe all the way round.
+  for (const [x, zz, w, d] of [
+    [cx, ROOM.minZ + 0.05, W, 0.1],
+    [cx, ROOM.maxZ - 0.05, W, 0.1],
+    [ROOM.minX + 0.05, cz, 0.1, D],
+    [ROOM.maxX - 0.05, cz, 0.1, D],
+  ]) {
+    kit.box(w, 1.1, d, '#46544d', { x, z: zz });
+    kit.box(w + 0.02, 0.16, d + 0.02, '#8fb3a5', { x, y: 1.1, z: zz });
   }
 
   for (const f of FURNITURE) {
     if (f.render === false) continue;
     const b = FURN[f.type];
-    if (b) b(kit, f, animated, scene);
+    if (!b) continue;
+    if (f.ry && !SCENE_FURN.has(f.type)) kit.at({ x: f.x, z: f.z, ry: f.ry }, (k) => b(k, { ...f, x: 0, z: 0, ry: 0, local: true }, animated, scene));
+    else b(kit, f, animated, scene);
   }
   for (const d of BUILT.decor) DECOR[d.kind]?.(kit, d, animated, scene);
-  guideStripes(kit);
-  // Solid clutter stays put (it blocks movement). Loose mess (puddles, cable
-  // heaps, litter) goes into four buckets per zone that disappear as the zone
-  // gets cleaner.
-  const messBuckets = {};
-  const looseKits = {};
-  let looseN = 0;
-  for (const c of BUILT.clutter) {
-    if (c.solid) {
-      CLUTTER[c.kind]?.(kit, c);
-      continue;
-    }
-    looseKits[c.zone] ??= [new Kit(), new Kit(), new Kit(), new Kit()];
-    CLUTTER[c.kind]?.(looseKits[c.zone][looseN++ % 4], c);
-  }
-  for (const [zid, kits] of Object.entries(looseKits)) {
-    messBuckets[zid] = kits.map((kk) => {
-      const g = new THREE.Group();
-      const geo = kk.build();
-      g.add(new THREE.Mesh(geo, toonVC), new THREE.Mesh(geo, outlineMaterial(0.014)));
-      scene.add(g);
-      return g;
-    });
-  }
+  for (const c of BUILT.clutter) kit.at({ x: c.x, z: c.z, ry: c.ry }, (k) => JUNK[c.kind]?.(k, c, rng(c.seed)));
 
   const staticGeo = kit.build();
   scene.add(new THREE.Mesh(staticGeo, toonVC));
   scene.add(new THREE.Mesh(staticGeo, outlineMaterial(0.014)));
+
+  // Loose litter: instanced per kind, each piece vanishing once the stations
+  // around it are clean enough.
+  const litter = buildLitter(scene);
 
   // Ceiling light panels (unlit).
   const panelGeo = new THREE.BoxGeometry(3, 0.06, 0.5);
@@ -142,37 +125,7 @@ export function buildLab() {
   panelPos.forEach(([x, z], i) => panels.setMatrixAt(i, m4.makeTranslation(x, ROOM.height - 0.04, z)));
   scene.add(panels);
 
-  // ---- Grime: dark blotches that fade as each zone gets cleaned --------------
-  const grime = {};
-  const grimeTex = blotchTexture();
-  for (const z of LAYOUT.zones) {
-    if (!z.puzzle) continue;
-    const r = rng(z.id.length * 977 + 3);
-    const n = 40;
-    const mat = new THREE.MeshBasicMaterial({ map: grimeTex, color: 0x4a3a22, transparent: true, opacity: 0.3, depthWrite: false });
-    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, n);
-    const q = new THREE.Quaternion();
-    for (let i = 0; i < n; i++) {
-      const s = 0.8 + r() * 2.2;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28);
-      m4.compose(
-        new THREE.Vector3(r.float(z.rect.minX + 1, z.rect.maxX - 1), 0.012 + i * 0.0001, r.float(z.rect.minZ + 1, z.rect.maxZ - 1)),
-        q,
-        new THREE.Vector3(s, 1, s * (0.6 + r() * 0.6)),
-      );
-      mesh.setMatrixAt(i, m4);
-    }
-    mesh.renderOrder = -1;
-    scene.add(mesh);
-    grime[z.id] = mat;
-  }
-
   // ---- Signs ---------------------------------------------------------------------
-  const signs = {};
-  for (const z of LAYOUT.zones) {
-    if (!z.puzzle) continue;
-    signs[z.id] = zoneSigns(scene, z);
-  }
   const board = scoreboard(scene);
   wallArt(scene);
 
@@ -190,33 +143,84 @@ export function buildLab() {
       scene.fog.far = on ? 1000 : 90;
       scene.fog.near = on ? 900 : 26;
     },
-    // progress: { total: 0..1, zones: { [zoneId]: { solved, count, frac } } }
+    // progress: { total: 0..1, jobs: { [jobId]: { solved, count } }, crew }
     setProgress(p) {
       const k = p.total;
       scene.background.copy(DIRTY.bg).lerp(CLEAN.bg, k);
       scene.fog.color.copy(scene.background);
       hemi.intensity = DIRTY.hemi + (CLEAN.hemi - DIRTY.hemi) * k;
-      for (const [id, z] of Object.entries(p.zones)) {
-        if (grime[id]) grime[id].opacity = 0.3 * (1 - z.frac);
-        messBuckets[id]?.forEach((g, k) => (g.visible = z.frac < (k + 1) * 0.22));
-        signs[id]?.set(z.solved, z.count);
-      }
       board.set(p);
     },
-    update(t, dt, camPos) {
+    // steps: every station's 0..10; changed: station indices that moved (or null for all)
+    setLocal(steps, changed) {
+      litter.refresh(steps, changed);
+    },
+    update(t, dt) {
       alarm.update(dt);
-      if (camPos) for (const s of Object.values(signs)) s.fade(camPos);
       for (const fn of animated) fn(t, dt);
     },
   };
 }
 
+// Builders that add their own scene meshes; they are never rotated.
+const SCENE_FURN = new Set(['kiln', 'coil', 'tank']);
+
 // ---- Furniture builders (add to the static kit) -----------------------------
 
 const WOOD = '#9a6a3f';
+const WOOD_DARK = '#6e4a2b';
 const STEEL_DARK = '#3b4552';
 
 const FURN = {
+  // A plain lab bench: steel frame, pale cabinet doors, black top, a shelf of junk under it.
+  bench(k, f) {
+    const r = rng(hashString(f.id ?? 'bench'));
+    k.box(f.w - 0.06, 0.06, f.d, '#232a2f', { x: f.x, y: f.h - 0.06, z: f.z });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.06, f.h - 0.06, 0.06, '#9aa5b1', { x: f.x + sx * (f.w / 2 - 0.08), z: f.z + sz * (f.d / 2 - 0.08) });
+    k.box(f.w - 0.2, 0.04, f.d - 0.15, '#6d7a86', { x: f.x, y: 0.18, z: f.z });
+    k.box(f.w - 0.1, 0.7, 0.04, '#dfe6e1', { x: f.x, y: 0.12, z: f.z - f.d / 2 + 0.06 });
+    // Stuff shoved under the bench.
+    for (let i = 0; i < Math.round(f.w * 1.5); i++) {
+      const x = f.x - f.w / 2 + 0.3 + r() * (f.w - 0.6);
+      if (r() < 0.5) k.box(0.3 + r() * 0.2, 0.18 + r() * 0.2, 0.3, r() < 0.5 ? '#a77b45' : '#c9b48a', { x, y: 0.22, z: f.z + (r() - 0.5) * 0.2, ry: (r() - 0.5) * 0.6 });
+      else k.cyl(0.07, 0.07, 0.24, C[r.int(8)], { x, y: 0.22, z: f.z + (r() - 0.5) * 0.3 }, 8);
+    }
+  },
+  // A rolling steel cart, its own little workstation.
+  cart(k, f) {
+    k.box(f.w, 0.05, f.d, '#b8c2cc', { x: f.x, y: f.h - 0.05, z: f.z });
+    k.box(f.w - 0.04, 0.04, f.d - 0.04, '#9aa5b1', { x: f.x, y: 0.28, z: f.z });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      k.box(0.04, f.h - 0.12, 0.04, '#8d99a6', { x: f.x + sx * (f.w / 2 - 0.04), y: 0.1, z: f.z + sz * (f.d / 2 - 0.04) });
+      k.cyl(0.05, 0.05, 0.04, '#2c2a33', { x: f.x + sx * (f.w / 2 - 0.04), y: 0.05, z: f.z + sz * (f.d / 2 - 0.04), rx: Math.PI / 2, center: true }, 10);
+    }
+    k.box(0.04, 0.04, f.d - 0.1, '#3b4552', { x: f.x - f.w / 2 - 0.08, y: f.h + 0.05, z: f.z });
+    k.box(0.38, 0.2, 0.32, '#c9b48a', { x: f.x + 0.3, y: 0.32, z: f.z, ry: 0.3 });
+  },
+  // Two shelving units back to back, overloaded.
+  shelfRun(k, f) {
+    const r = rng(hashString(f.id ?? 'shelfrun'));
+    const L = f.w;
+    for (const s of [-1, 1]) k.box(0.06, f.h, f.d, WOOD, { x: f.x + s * (L / 2 - 0.03), z: f.z });
+    k.box(L, f.h, 0.04, WOOD_DARK, { x: f.x, z: f.z });
+    for (let i = 0; i < 4; i++) {
+      const y = 0.12 + i * 0.68;
+      k.box(L, 0.05, f.d, WOOD, { x: f.x, y, z: f.z });
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < 7; j++) {
+          if (r() < 0.25) continue;
+          const x = f.x - L / 2 + 0.25 + j * ((L - 0.5) / 6) + (r() - 0.5) * 0.1;
+          const z = f.z + side * f.d * 0.25;
+          const t = r();
+          if (t < 0.4) k.cyl(0.08, 0.09, 0.18 + r() * 0.2, C[r.int(8)], { x, y: y + 0.05, z }, 10);
+          else if (t < 0.7) k.box(0.22, 0.16 + r() * 0.2, 0.25, r() < 0.5 ? '#a77b45' : '#d9c08f', { x, y: y + 0.05, z, ry: (r() - 0.5) * 0.5 });
+          else k.box(0.06, 0.26, 0.2, ['#3f7fbf', '#a8443a', '#3fb07a', '#ffd23f'][r.int(4)], { x, y: y + 0.05, z, rz: (r() - 0.5) * 0.5 });
+        }
+      }
+    }
+    // Something fell off.
+    k.box(0.3, 0.2, 0.3, '#a77b45', { x: f.x + L / 2 + 0.3, z: f.z + f.d / 2 + 0.2, ry: 0.7, rz: 0.4 });
+  },
   wall(k, f) {
     k.box(f.w, f.h, f.d, '#c9d4ce', { x: f.x, z: f.z });
     k.box(f.w + 0.1, 0.12, f.d + 0.1, '#2c3a34', { x: f.x, y: f.h, z: f.z });
@@ -290,7 +294,7 @@ const FURN = {
     // Overhead shelf on posts down the spine of the island.
     for (const sx of [-1, 1]) k.box(0.05, 0.9, 0.05, '#9aa5b1', { x: f.x + sx * (f.w / 2 - 0.15), y: f.h, z: f.z });
     k.box(f.w - 0.2, 0.04, 0.32, '#c9d4ce', { x: f.x, y: f.h + 0.86, z: f.z });
-    const r = rng(Math.round(f.x * 13 + f.z * 7) >>> 0);
+    const r = rng(hashString(f.id ?? `${f.x},${f.z}`));
     for (let i = 0; i < 6; i++) {
       const x = f.x - f.w / 2 + 0.4 + r() * (f.w - 0.8);
       const h = 0.12 + r() * 0.14;
@@ -473,72 +477,235 @@ const DECOR = {
   },
 };
 
-const CLUTTER = {
-  barrel(k, c) {
-    const col = ['#e0503a', '#ffd23f', '#3f7fbf'][Math.floor(c.s * 10) % 3];
-    k.cyl(c.r, c.r, 0.95 * c.s, col, { x: c.x, z: c.z }, 14);
-    k.cyl(c.r + 0.01, c.r + 0.01, 0.05, '#3b4552', { x: c.x, y: 0.3 * c.s, z: c.z }, 14);
-    k.cyl(c.r + 0.01, c.r + 0.01, 0.05, '#3b4552', { x: c.x, y: 0.7 * c.s, z: c.z }, 14);
+
+// ---- Solid junk (collides). Built around the origin; the caller places it. ----
+const JUNK = {
+  barrel(k, c, r) {
+    const col = ['#e0503a', '#ffd23f', '#3f7fbf', '#3fb07a'][r.int(4)];
+    if (r() < 0.25) {
+      // Knocked over.
+      k.cyl(0.3, 0.3, 0.9, col, { y: 0.3, rz: Math.PI / 2, center: true }, 14);
+      k.cyl(0.31, 0.31, 0.05, '#3b4552', { x: 0.25, y: 0.3, rz: Math.PI / 2, center: true }, 14);
+      k.disc(0.6, col, { x: 0.7, y: 0.006, z: 0.2, sx: 1.4 }, 14);
+      return;
+    }
+    k.cyl(0.32, 0.32, 0.92, col, {}, 14);
+    k.cyl(0.33, 0.33, 0.05, '#3b4552', { y: 0.28 }, 14);
+    k.cyl(0.33, 0.33, 0.05, '#3b4552', { y: 0.68 }, 14);
+    k.cyl(0.29, 0.29, 0.02, '#3b4552', { y: 0.92 }, 14);
+    if (r() < 0.5) k.box(0.2, 0.2, 0.01, '#ffd23f', { y: 0.45, z: 0.32 });
   },
-  crate(k, c) {
-    const s = c.r * 1.6;
-    k.box(s, 0.8 * c.s, s, '#a77b45', { x: c.x, z: c.z, ry: c.ry });
-    k.box(s + 0.02, 0.07, s + 0.02, '#7a5630', { x: c.x, y: 0.15, z: c.z, ry: c.ry });
-    k.box(s + 0.02, 0.07, s + 0.02, '#7a5630', { x: c.x, y: 0.6 * c.s, z: c.z, ry: c.ry });
+  drum(k, c, r) {
+    k.cyl(0.29, 0.29, 0.88, r() < 0.5 ? '#2f6f4f' : '#5d6f86', {}, 14);
+    k.cyl(0.3, 0.3, 0.04, '#2c3a34', { y: 0.86 }, 14);
+    k.box(0.3, 0.3, 0.01, '#ffd23f', { y: 0.35, z: 0.29 });
+    k.box(0.12, 0.12, 0.012, '#16211d', { y: 0.44, z: 0.291, rz: Math.PI / 4 });
   },
-  spool(k, c) {
-    k.cyl(c.r, c.r, 0.06, '#a77b45', { x: c.x, z: c.z }, 16);
-    k.cyl(c.r * 0.7, c.r * 0.7, 0.42, C[Math.floor(c.s * 20) % 8], { x: c.x, y: 0.06, z: c.z }, 16);
-    k.cyl(c.r, c.r, 0.06, '#a77b45', { x: c.x, y: 0.48, z: c.z }, 16);
+  crate(k, c, r) {
+    crateBox(k, 0.8, 0.78, 0.8, 0, r);
+  },
+  crateStack(k, c, r) {
+    crateBox(k, 0.85, 0.78, 0.85, 0, r);
+    k.at({ y: 0.78, ry: (r() - 0.5) * 0.5, x: (r() - 0.5) * 0.1 }, (kk) => crateBox(kk, 0.7, 0.66, 0.7, 0, r));
+  },
+  boxPile(k, c, r) {
+    const tan = ['#c9a26b', '#d9b98a', '#b88f5a'];
+    k.box(0.6, 0.45, 0.5, tan[0], { x: -0.2, z: 0.1, ry: 0.2 });
+    k.box(0.5, 0.4, 0.45, tan[1], { x: 0.28, z: -0.15, ry: -0.3 });
+    k.box(0.45, 0.3, 0.4, tan[2], { x: -0.1, y: 0.45, z: 0.05, ry: 0.6 });
+    k.box(0.5, 0.02, 0.06, '#e8e2cf', { x: -0.2, y: 0.45, z: 0.1, ry: 0.2 });
+    if (r() < 0.6) k.box(0.4, 0.06, 0.3, '#f4efe2', { x: 0.35, y: 0.4, z: -0.15, ry: 0.5 });
+  },
+  trolley(k, c, r) {
+    k.box(1.0, 0.04, 0.55, '#3f7fbf', { y: 0.32 });
+    k.box(1.0, 0.04, 0.55, '#3f7fbf', { y: 0.82 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      k.box(0.03, 0.75, 0.03, '#8d99a6', { x: sx * 0.47, y: 0.1, z: sz * 0.25 });
+      k.cyl(0.05, 0.05, 0.04, '#2c2a33', { x: sx * 0.47, y: 0.05, z: sz * 0.25, rx: Math.PI / 2, center: true }, 10);
+    }
+    for (let i = 0; i < 4; i++) k.cyl(0.05, 0.05, 0.18, i % 2 ? '#e8f4f8' : C[r.int(8)], { x: -0.35 + i * 0.22, y: 0.86, z: (r() - 0.5) * 0.3 }, 8);
+    k.box(0.5, 0.25, 0.4, '#a77b45', { x: 0.1, y: 0.36, ry: 0.2 });
+  },
+  spool(k, c, r) {
+    k.cyl(0.46, 0.46, 0.06, '#a77b45', {}, 16);
+    k.cyl(0.32, 0.32, 0.42, C[r.int(8)], { y: 0.06 }, 16);
+    k.cyl(0.46, 0.46, 0.06, '#a77b45', { y: 0.48 }, 16);
   },
   glassBin(k, c) {
-    DECOR.glassBin(k, c);
+    DECOR.glassBin(k, { x: 0, z: 0 });
   },
-  bucket(k, c) {
-    k.cyl(0.2, 0.16, 0.32, '#f2c94c', { x: c.x, z: c.z }, 12);
-    k.box(0.02, 0.5, 0.02, '#9a6a3f', { x: c.x + 0.1, y: 0.1, z: c.z, rz: 0.5 });
+  vat(k, c, r) {
+    k.cyl(0.7, 0.66, 1.1, '#8d99a6', {}, 18);
+    k.cyl(0.73, 0.73, 0.08, '#5d6f86', { y: 1.1 }, 18);
+    k.cyl(0.64, 0.64, 0.02, ['#7cff6b', '#c06cff', '#ffb35a'][r.int(3)], { y: 1.16 }, 18);
+    k.box(0.1, 0.9, 0.1, '#3b4552', { x: 0.75 });
+    k.disc(1.0, '#3f7a3a', { x: 0.4, y: 0.007, z: 0.6, sx: 1.3 });
   },
-  puddle(k, c) {
-    k.disc(c.r * c.s, C[Math.floor(c.s * 31) % 8], { x: c.x, y: 0.006, z: c.z, sx: 1.3, ry: c.ry }, 16);
-    k.disc(c.r * 0.35, C[Math.floor(c.s * 31) % 8], { x: c.x + c.r, y: 0.007, z: c.z + 0.2, ry: c.ry }, 10);
+  cableReel(k, c, r) {
+    k.cyl(0.55, 0.55, 0.08, '#a77b45', { z: -0.33, rx: Math.PI / 2, center: true, y: 0.55 }, 18);
+    k.cyl(0.55, 0.55, 0.08, '#a77b45', { z: 0.33, rx: Math.PI / 2, center: true, y: 0.55 }, 18);
+    k.cyl(0.42, 0.42, 0.6, r() < 0.5 ? '#ff9f43' : '#4fa8ff', { rx: Math.PI / 2, center: true, y: 0.55 }, 18);
   },
-  cableHeap(k, c) {
-    for (let i = 0; i < 4; i++) {
-      k.torus(0.25 + i * 0.06, 0.02, C[(i * 3 + Math.floor(c.s * 9)) % 8], { x: c.x + i * 0.05, y: 0.02 + i * 0.012, z: c.z, rx: Math.PI / 2 + (i - 1.5) * 0.15, ry: c.ry + i }, Math.PI * 2, 18);
+  toppledShelf(k, c, r) {
+    // A shelving unit lying on its back, contents everywhere.
+    k.box(2.1, 0.05, 0.5, WOOD, { y: 0.0 });
+    for (const sx of [-1, 1]) k.box(0.05, 0.45, 0.5, WOOD, { x: sx * 1.03 });
+    for (let i = 0; i < 3; i++) k.box(0.04, 0.4, 0.5, WOOD, { x: -0.5 + i * 0.5 });
+    for (let i = 0; i < 6; i++) k.cyl(0.07, 0.07, 0.2, C[r.int(8)], { x: -1.2 + r() * 2.4, y: 0.07, z: 0.35 + r() * 0.4, rz: Math.PI / 2, ry: r() * 3, center: true }, 8);
+  },
+  pallet(k, c, r) {
+    for (let i = 0; i < 5; i++) k.box(0.18, 0.03, 0.95, WOOD, { x: -0.48 + i * 0.24, y: 0.12 });
+    for (const z of [-0.4, 0, 0.4]) k.box(1.15, 0.1, 0.12, WOOD_DARK, { z, y: 0.02 });
+    if (r() < 0.6) k.box(0.7, 0.35, 0.6, '#c9a26b', { y: 0.15, ry: 0.3 });
+  },
+  stool(k, c, r) {
+    k.cyl(0.2, 0.2, 0.05, '#3b4552', { y: 0.58 }, 14);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      k.box(0.03, 0.6, 0.03, '#8d99a6', { x: Math.cos(a) * 0.15, z: Math.sin(a) * 0.15, rx: Math.sin(a) * 0.15, rz: -Math.cos(a) * 0.15 });
     }
   },
 };
 
-// Painted guide arrows on the break-room floor, one colour per wing, from the
-// spawn point to that wing's door.
-function guideStripes(k) {
-  const hub = LAYOUT.zones.find((z) => !z.puzzle);
-  if (!hub) return;
-  const sp = LAYOUT.spawn;
-  const inHub = (x, z) => x >= hub.rect.minX && x <= hub.rect.maxX && z >= hub.rect.minZ && z <= hub.rect.maxZ;
-  for (const z of LAYOUT.zones.filter((z) => z.puzzle)) {
-    for (const w of LAYOUT.walls) {
-      for (const c of w.doors ?? []) {
-        const door = w.x === undefined ? { x: c, z: w.z } : { x: w.x, z: c };
-        const r = z.rect;
-        const onZone = w.x === undefined ? (w.z === r.minZ || w.z === r.maxZ) && c > r.minX && c < r.maxX : (w.x === r.minX || w.x === r.maxX) && c > r.minZ && c < r.maxZ;
-        const onHub = w.x === undefined ? (w.z === hub.rect.minZ || w.z === hub.rect.maxZ) && c > hub.rect.minX && c < hub.rect.maxX : (w.x === hub.rect.minX || w.x === hub.rect.maxX) && c > hub.rect.minZ && c < hub.rect.maxZ;
-        if (!onZone || !onHub) continue;
-        const dx = door.x - sp.x;
-        const dz = door.z - sp.z;
-        const len = Math.hypot(dx, dz);
-        const ux = dx / len;
-        const uz = dz / len;
-        const ry = Math.atan2(ux, uz);
-        for (let t = 2.2; t < len - 0.6; t += 1.1) {
-          const x = sp.x + ux * t;
-          const zz = sp.z + uz * t;
-          if (!inHub(x, zz)) continue;
-          k.shard([[-0.32, 0.1], [0, -0.22], [0.32, 0.1], [0.32, 0.3], [0, 0.02], [-0.32, 0.3]], 0.006, z.color, { x, y: 0.004, z: zz, ry });
-        }
-      }
+function crateBox(k, w, h, d, y, r) {
+  k.box(w, h, d, '#a77b45', { y });
+  k.box(w + 0.02, 0.07, d + 0.02, '#7a5630', { y: y + h * 0.15 });
+  k.box(w + 0.02, 0.07, d + 0.02, '#7a5630', { y: y + h * 0.78 });
+  if (r() < 0.4) k.box(w * 0.4, h * 0.3, 0.01, '#f4efe2', { y: y + h * 0.35, z: d / 2 + 0.005 });
+}
+
+// ---- Loose litter (walk-through), instanced, fading with the stations near it ----
+const LITTER = {
+  puddle: { tint: true, build: (k) => k.disc(0.55, '#ffffff', { y: 0.006, sx: 1.4 }, 18).disc(0.18, '#ffffff', { x: 0.7, y: 0.007, z: 0.25 }, 10) },
+  cableHeap: {
+    outline: true,
+    build: (k) => {
+      for (let i = 0; i < 4; i++) k.torus(0.24 + i * 0.05, 0.02, C[(i * 3) % 8], { x: i * 0.05, y: 0.02 + i * 0.012, rx: Math.PI / 2 + (i - 1.5) * 0.15, ry: i }, Math.PI * 2, 16);
+    },
+  },
+  bucket: {
+    outline: true,
+    build: (k) => {
+      k.cyl(0.18, 0.15, 0.3, '#f2c94c', { y: 0.18, rz: Math.PI / 2, center: true }, 12);
+      k.disc(0.4, '#9fd3c7', { x: 0.45, y: 0.006, sx: 1.5 }, 12);
+    },
+  },
+  paper: {
+    build: (k) => {
+      const r = rng(9);
+      for (let i = 0; i < 6; i++) k.box(0.21, 0.004, 0.29, i % 3 ? '#f4efe2' : '#e8e2cf', { x: (r() - 0.5) * 0.8, y: 0.004 + i * 0.001, z: (r() - 0.5) * 0.6, ry: r() * 3 });
+      k.box(0.1, 0.004, 0.02, '#3f7fbf', { x: 0.1, y: 0.012, z: 0.05, ry: 0.4 });
+    },
+  },
+  stool: {
+    outline: true,
+    build: (k) => {
+      k.cyl(0.2, 0.2, 0.05, '#3b4552', { y: 0.2, rz: Math.PI / 2, center: true }, 14);
+      for (let i = 0; i < 3; i++) k.box(0.6, 0.03, 0.03, '#8d99a6', { x: 0.32, y: 0.2 + Math.cos(i * 2.1) * 0.12, z: Math.sin(i * 2.1) * 0.12 });
+    },
+  },
+  glassBits: {
+    build: (k) => {
+      const r = rng(4);
+      for (let i = 0; i < 9; i++) k.shard([[0, 0], [0.06 + r() * 0.06, 0.02], [0.02, 0.06 + r() * 0.05]], 0.008, i % 3 ? '#bfe9ff' : '#ffffff', { x: (r() - 0.5) * 0.7, y: 0.004, z: (r() - 0.5) * 0.6, ry: r() * 6 });
+    },
+  },
+  rag: { tint: true, build: (k) => k.box(0.35, 0.03, 0.28, '#ffffff', { y: 0.005, ry: 0.3, rz: 0.05 }).box(0.2, 0.04, 0.2, '#ffffff', { x: 0.12, y: 0.01, z: 0.08, ry: 1 }) },
+  cone: {
+    outline: true,
+    build: (k) => {
+      k.box(0.34, 0.03, 0.34, '#ff7a2f', {});
+      k.cyl(0.03, 0.14, 0.5, '#ff7a2f', { y: 0.03 }, 12);
+      k.cyl(0.085, 0.11, 0.08, '#f4efe2', { y: 0.2 }, 12);
+    },
+  },
+  bottle: {
+    tint: true,
+    outline: true,
+    build: (k) => {
+      k.cyl(0.06, 0.06, 0.2, '#ffffff', { y: 0.06, rz: Math.PI / 2, center: true }, 10);
+      k.cyl(0.025, 0.025, 0.08, '#ffffff', { x: 0.14, y: 0.06, rz: Math.PI / 2, center: true }, 8);
+      k.disc(0.22, '#ffffff', { x: 0.32, y: 0.006, z: 0.05, sx: 1.6 }, 12);
+    },
+  },
+};
+const LITTER_TINTS = ['#2ec4b6', '#7cff6b', '#c06cff', '#ff5d73', '#ffd23f', '#4fa8ff', '#6a6353', '#ff9f43'];
+
+function buildLitter(scene) {
+  const soft = BUILT.soft;
+  const byStation = new Map(); // station idx -> [soft idx]
+  soft.forEach((p, i) => {
+    for (const s of p.near) {
+      if (!byStation.has(s)) byStation.set(s, []);
+      byStation.get(s).push(i);
     }
+  });
+  const meshes = {};
+  const slot = [];
+  const counts = {};
+  for (const p of soft) counts[p.kind] = (counts[p.kind] ?? 0) + 1;
+  const grimeTex = blotchTexture();
+  for (const [kind, n] of Object.entries(counts)) {
+    let geo;
+    let mat;
+    let outline = false;
+    if (kind === 'grime') {
+      geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      mat = new THREE.MeshBasicMaterial({ map: grimeTex, color: 0x4a3a22, transparent: true, opacity: 0.32, depthWrite: false });
+    } else {
+      const spec = LITTER[kind];
+      const k = new Kit();
+      spec.build(k);
+      geo = k.build();
+      mat = toonVC;
+      outline = !!spec.outline;
+    }
+    const mesh = new THREE.InstancedMesh(geo, mat, n);
+    mesh.frustumCulled = false;
+    if (kind === 'grime' || kind === 'puddle' || kind === 'paper') mesh.renderOrder = -1;
+    scene.add(mesh);
+    if (outline) {
+      const ol = new THREE.InstancedMesh(geo, outlineMaterial(0.012), n);
+      ol.instanceMatrix = mesh.instanceMatrix;
+      ol.frustumCulled = false;
+      scene.add(ol);
+    }
+    meshes[kind] = { mesh, used: 0 };
   }
+  const tmp = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const col = new THREE.Color();
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+  soft.forEach((p, i) => {
+    const M = meshes[p.kind];
+    const j = M.used++;
+    const s = p.kind === 'grime' ? 1.2 + p.s * 2.2 : p.s;
+    const m = new THREE.Matrix4().compose(tmp.set(p.x, p.kind === 'grime' ? 0.011 + (i % 50) * 0.0001 : 0, p.z), q.setFromAxisAngle(UP, p.ry), new THREE.Vector3(s, 1, p.kind === 'grime' ? s * 0.75 : s));
+    slot[i] = { M, j, m, shown: true };
+    M.mesh.setMatrixAt(j, m);
+    if (LITTER[p.kind]?.tint) M.mesh.setColorAt(j, col.set(LITTER_TINTS[p.seed % LITTER_TINTS.length]));
+  });
+  for (const M of Object.values(meshes)) if (M.mesh.instanceColor) M.mesh.instanceColor.needsUpdate = true;
+
+  function evalOne(i, steps) {
+    const p = soft[i];
+    let sum = 0;
+    for (const s of p.near) sum += steps[s] / 10;
+    const show = sum / p.near.length < p.at;
+    const sl = slot[i];
+    if (show === sl.shown) return false;
+    sl.shown = show;
+    sl.M.mesh.setMatrixAt(sl.j, show ? sl.m : ZERO);
+    sl.M.mesh.instanceMatrix.needsUpdate = true;
+    return true;
+  }
+  return {
+    refresh(steps, changed) {
+      if (!changed) for (let i = 0; i < soft.length; i++) evalOne(i, steps);
+      else for (const s of changed) for (const i of byStation.get(s) ?? []) evalOne(i, steps);
+    },
+  };
 }
 
 // ---- Textures -------------------------------------------------------------------
@@ -617,98 +784,6 @@ function canvasPlane(w, h, pxPerM = 128, doubleSided = true) {
     mesh.add(frame);
   }
   return { canvas, tex, mesh, g: canvas.getContext('2d') };
-}
-
-// Hanging signs over each doorway into a zone.
-function zoneSigns(scene, zone) {
-  const boards = [];
-  const r = zone.rect;
-  for (const w of LAYOUT.walls) {
-    for (const c of w.doors ?? []) {
-      const p = w.x === undefined ? { x: c, z: w.z } : { x: w.x, z: c };
-      // Is this doorway on the zone's edge?
-      const onEdge = w.x === undefined ? (w.z === r.minZ || w.z === r.maxZ) && c > r.minX && c < r.maxX : (w.x === r.minX || w.x === r.maxX) && c > r.minZ && c < r.maxZ;
-      if (!onEdge) continue;
-      // Hang the sign just inside the zone, facing out, so you read it as you
-      // approach the door. Single-sided: from inside the zone it's invisible,
-      // and the neighbouring zone's sign (facing you) shows instead.
-      const b = canvasPlane(2.8, 0.7, 176, false);
-      b.mat = b.mesh.children[0].material;
-      b.mat.transparent = true;
-      if (w.x !== undefined) {
-        const sx = Math.sign((r.minX + r.maxX) / 2 - w.x);
-        p.x += sx * 0.45;
-        b.mesh.rotation.y = -sx * (Math.PI / 2);
-      } else {
-        const sz = Math.sign((r.minZ + r.maxZ) / 2 - w.z);
-        p.z += sz * 0.45;
-        b.mesh.rotation.y = sz > 0 ? Math.PI : 0;
-      }
-      const SY = 4.15;
-      b.mesh.position.set(p.x, SY, p.z);
-      scene.add(b.mesh);
-      // Hanging wires.
-      for (const s of [-1, 1]) {
-        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, ROOM.height - SY - 0.35), new THREE.MeshBasicMaterial({ color: 0x222222 }));
-        wire.position.set(p.x + (w.x === undefined ? s * 1.3 : 0), (ROOM.height + SY + 0.35) / 2, p.z + (w.x === undefined ? 0 : s * 1.3));
-        scene.add(wire);
-      }
-      boards.push(b);
-    }
-  }
-  const draw = (solved, count) => {
-    for (const b of boards) {
-      const { g, canvas } = b;
-      const W = canvas.width;
-      const H = canvas.height;
-      g.fillStyle = '#16211d';
-      g.fillRect(0, 0, W, H);
-      g.fillStyle = zone.color;
-      g.fillRect(0, 0, 26, H);
-      g.fillStyle = '#f4efe2';
-      g.textBaseline = 'middle';
-      // Shrink the title until it fits the board.
-      const title = zone.name.toUpperCase();
-      let fs = 60;
-      do {
-        g.font = `800 ${fs}px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif`;
-        fs -= 2;
-      } while (g.measureText(title).width > W - 90 && fs > 20);
-      g.fillText(title, 52, H * 0.33);
-      g.font = '700 32px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
-      g.fillStyle = zone.color;
-      g.fillText(`${solved} / ${count} clean`, 52, H * 0.68);
-      // Full-width progress bar along the bottom edge.
-      const bx = 52;
-      const bw = W - bx - 24;
-      if (solved > 0) {
-        g.fillStyle = '#2c3a34';
-        g.fillRect(bx, H - 22, bw, 10);
-        g.fillStyle = zone.color;
-        g.fillRect(bx, H - 22, (bw * solved) / Math.max(1, count), 10);
-      }
-      b.tex.needsUpdate = true;
-    }
-  };
-  draw(0, zone.count);
-  let last = '';
-  return {
-    // Fade a board out as you walk under it, so it doesn't hide the room.
-    fade(cam) {
-      for (const b of boards) {
-        const d = Math.hypot(cam.x - b.mesh.position.x, cam.z - b.mesh.position.z);
-        const t = Math.min(1, Math.max(0, (d - 5) / 4));
-        b.mat.opacity = t * t * (3 - 2 * t);
-        b.mesh.visible = b.mat.opacity > 0.02;
-      }
-    },
-    set(solved, count) {
-      const k = `${solved}/${count}`;
-      if (k === last) return;
-      last = k;
-      draw(solved, count);
-    },
-  };
 }
 
 // ---- Wall art: stencilled wing names and safety posters ------------------------
@@ -837,18 +912,8 @@ function wallArt(scene) {
     mesh.rotation.y = ry;
     scene.add(mesh);
   };
-  const zone = (id) => LAYOUT.zones.find((z) => z.id === id);
   const E = 0.03; // off the wall
-  const { minX, maxX, minZ } = ROOM;
-  // Stencilled wing names, big, on each wing's far wall.
-  const dec = zone('dec');
-  const pat = zone('pat');
-  const shd = zone('shd');
-  if (dec) add(wallDecal(18, 2.2, stencil(dec.name.toUpperCase(), dec.color)), minX + E, 3.6, 6.5, Math.PI / 2);
-  if (pat) add(wallDecal(18, 2.2, stencil(pat.name.toUpperCase(), pat.color)), maxX - E, 3.6, 0, -Math.PI / 2);
-  if (shd) add(wallDecal(18, 2.2, stencil(shd.name.toUpperCase(), shd.color)), 0, 3.6, minZ + E, 0);
-  // Safety posters along the walls, above the wainscot.
-  const P = (args, x, z, ry) => add(wallDecal(1.2, 1.6, poster(...args), 128), x, 2.15, z, ry);
+  const { minX, maxX, minZ, maxZ } = ROOM;
   const wet = ['CAUTION', '#ffd23f', ICONS.hazard, 'WET FLOOR', 'Mop before you hop'];
   const spill = ['DAYS SINCE', '#ff5d73', ICONS.counter, 'LAST SPILL', 'Keep it that way'];
   const decant = ['REMEMBER', '#2ec4b6', ICONS.drop, 'LIKE GOES', 'WITH LIKE'];
@@ -856,23 +921,25 @@ function wallArt(scene) {
   const tidy = ['NOTICE', '#4fa8ff', ICONS.hazard, 'TIDY CABLES', 'Tangles cost lives'];
   const glass = ['WARNING', '#b388ff', ICONS.goggles, 'WEAR GOGGLES', 'Glass bites'];
   const sharp = ['CAUTION', '#ffd23f', ICONS.hazard, 'SHARP EDGES', 'Mind the shards'];
-  // Wet Lab: north and south walls.
-  P(wet, -40, minZ + E, 0);
-  P(spill, -28, minZ + E, 0);
-  P(decant, -36, ROOM.maxZ - E, Math.PI);
-  P(wet, -24, ROOM.maxZ - E, Math.PI);
-  P(spill, minX + E, -14, Math.PI / 2);
-  P(decant, minX + E, 20, Math.PI / 2);
-  // Switch Room.
-  P(volt, 40, minZ + E, 0);
-  P(tidy, 26, minZ + E, 0);
-  P(volt, 34, ROOM.maxZ - E, Math.PI);
-  P(tidy, 22, ROOM.maxZ - E, Math.PI);
-  P(volt, maxX - E, -14, -Math.PI / 2);
-  P(tidy, maxX - E, 14, -Math.PI / 2);
-  // Glassworks.
-  P(glass, -12, minZ + E, 0);
-  P(sharp, 12, minZ + E, 0);
+  const all = [wet, volt, glass, spill, tidy, decant, sharp];
+  // Something tall pushed against the wall here? Then no poster.
+  const tall = [...FURNITURE.filter((f) => f.h > 1.4 && f.collide !== false), ...BUILT.clutter.filter((c) => c.h > 1.4)];
+  const blocked = (x, z) => tall.some((f) => Math.abs(f.x - x) < Math.max(f.w, f.d) / 2 + 0.8 && Math.abs(f.z - z) < Math.max(f.w, f.d) / 2 + 0.8);
+  const hub = LAYOUT.hub.rect;
+  let n = 0;
+  const P = (x, z, ry) => {
+    if (blocked(x, z)) return;
+    if (x > hub.minX && x < hub.maxX && z > hub.minZ - 0.5) return;
+    add(wallDecal(1.2, 1.6, poster(...all[n++ % all.length]), 128), x, 2.15, z, ry);
+  };
+  for (let x = minX + 5; x < maxX - 3; x += 9.5) {
+    P(x, minZ + E, 0);
+    P(x + 4, maxZ - E, Math.PI);
+  }
+  for (let z = minZ + 6; z < maxZ - 3; z += 10) {
+    P(minX + E, z, Math.PI / 2);
+    P(maxX - E, z + 3, -Math.PI / 2);
+  }
   // The only place the controls are explained: a pictogram notice facing spawn.
   add(wallDecal(1.5, 1.05, staffNotice, 256), 0, 1.2, 10.17, 0);
 }
@@ -1050,7 +1117,7 @@ function staffNotice(g, W, H) {
 
 // Big hanging scoreboard in the break room.
 function scoreboard(scene) {
-  const b = canvasPlane(7, 2.6);
+  const b = canvasPlane(7, 3.1);
   const sp = LAYOUT.spawn;
   b.mesh.position.set(sp.x, 3.2, sp.z - 6.5);
   scene.add(b.mesh);
@@ -1077,16 +1144,16 @@ function scoreboard(scene) {
       g.fillText(`${Math.round(p.total * 100)}%`, W - 40, 70);
       g.textAlign = 'left';
       let y = 142;
-      for (const z of LAYOUT.zones) {
-        if (!z.puzzle) continue;
-        const zp = p.zones[z.id] ?? { solved: 0, count: z.count, frac: 0 };
+      for (const z of LAYOUT.jobs) {
+        const zp = p.jobs?.[z.id];
+        if (!zp) continue;
         g.fillStyle = z.color;
         g.font = '700 40px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
         g.fillText(z.name, 40, y);
         g.fillStyle = '#2c3a34';
-        g.fillRect(330, y - 14, W - 560, 28);
+        g.fillRect(380, y - 14, W - 610, 28);
         g.fillStyle = z.color;
-        g.fillRect(330, y - 14, ((W - 560) * zp.solved) / zp.count, 28);
+        g.fillRect(380, y - 14, ((W - 610) * zp.solved) / Math.max(1, zp.count), 28);
         g.fillStyle = '#f4efe2';
         g.textAlign = 'right';
         g.fillText(`${zp.solved}/${zp.count}`, W - 40, y);

@@ -48,6 +48,20 @@ export const eventHandlers = {
     ctx.stations.release(player);
   },
 
+  // ---- The Doctor's Filing System ---------------------------------------------
+
+  'fil.take'(ctx, player, data) {
+    if (isIdx(data?.i)) ctx.filing.take(player, data.i);
+  },
+
+  'fil.drop'(ctx, player) {
+    ctx.filing.drop(player);
+  },
+
+  'fil.place'(ctx, player, data) {
+    if (isIdx(data?.c) && isIdx(data?.s)) ctx.filing.place(player, data.c, data.s);
+  },
+
   // ---- Dev only (LAB_DEV=0 turns these off) ----------------------------------
 
   'dev.solve'(ctx, player, data) {
@@ -60,6 +74,19 @@ export const eventHandlers = {
   'dev.reset'(ctx) {
     if (!ctx.dev) return;
     ctx.stations.reset();
+    ctx.filing.reset();
+  },
+
+  'dev.file'(ctx, player, data) {
+    if (!ctx.dev) return;
+    ctx.filing.devFile(Math.max(0, Math.min(500, data?.n | 0)), data?.seed | 0 || 1);
+  },
+
+  // Where the held item goes (for screenshot scripts).
+  'dev.answer'(ctx, player) {
+    if (!ctx.dev || player.holding == null) return;
+    const i = player.holding;
+    ctx.send(player, { t: 'fil', answer: { i, c: ctx.filing.gen.items[i].cab, s: ctx.filing.answer(i) } });
   },
 
   'dev.teleport'(ctx, player, data) {
