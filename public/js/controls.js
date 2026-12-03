@@ -27,9 +27,11 @@ export class Controls {
     this.distance = 6;
     this.vy = 0;
     this.onGround = true;
-    this.pressed = []; // one-shot keys (F, 1, 2, 3) consumed by main loop
+    this.pressed = []; // one-shot keys (F, Esc, 1, 2, 3) consumed by main loop
+    this.enabled = true; // false while working at a puzzle station
 
     canvas.addEventListener('mousedown', (e) => {
+      if (!this.enabled) return;
       if (e.button === 0) this.left = true;
       if (e.button === 2) this.right = true;
       if (e.button === 0 || e.button === 2) this.lockPointer();
@@ -59,7 +61,7 @@ export class Controls {
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.code === 'Space') e.preventDefault();
-      if (!e.repeat && ['KeyF', 'Digit1', 'Digit2', 'Digit3'].includes(e.code)) this.pressed.push(e.code);
+      if (!e.repeat && ['KeyF', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code)) this.pressed.push(e.code);
       this.keys.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -93,14 +95,14 @@ export class Controls {
 
   // Advances the local player. `player` has x, y, z, yaw. Returns horizontal speed.
   update(player, dt, boxes) {
-    const k = (c) => this.keys.has(c);
+    const k = (c) => this.enabled && this.keys.has(c);
 
     let fwd = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
     if (this.left && this.right && fwd === 0) fwd = 1;
     const strafe = (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0);
     const turnKeys = (k('ArrowLeft') ? 1 : 0) - (k('ArrowRight') ? 1 : 0);
 
-    if (this.right) {
+    if (this.right && this.enabled) {
       // Mouse steering: character faces where the camera faces.
       player.yaw = this.camYaw;
     } else if (turnKeys) {

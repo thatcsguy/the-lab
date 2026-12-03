@@ -2,13 +2,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { startServer } from '../server/index.js';
-import { ALARM_BUTTON } from '../shared/lab-layout.js';
+import { ALARM_BUTTON, STATIONS } from '../shared/lab-layout.js';
 
 let srv;
 let url;
 
 before(async () => {
-  srv = await startServer({ port: 0, host: '127.0.0.1' });
+  srv = await startServer({ port: 0, host: '127.0.0.1', game: { quiet: true, warmup: false } });
   url = `ws://127.0.0.1:${srv.port}/ws`;
 });
 
@@ -127,4 +127,97 @@ test('serves the client and three.js', async () => {
   }
   const res = await fetch(base + '/shared/../package.json');
   assert.notEqual(res.status, 200);
+});
+
+// Walks a client to a station's stand point in small legal steps.
+async function walkTo(c, start, target) {
+  let { x, z } = start;
+  for (let i = 0; i < 400; i++) {
+    const dx = target.x - x;
+    const dz = target.z - z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.01) break;
+    const step = Math.min(d, 0.25);
+    x += (dx / d) * step;
+    z += (dz / d) * step;
+    c.send({ t: 'state', x, y: 0, z, yaw: target.yaw ?? 0 });
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  return { x, z };
+}
+
+test('stations: welcome lists 300, claim near/far, busy, moves, release on disconnect', async () => {
+  const a = await client('Ada');
+  const wa = await a.wait((m) => m.t === 'welcome');
+  assert.equal(wa.stations.steps.length, 300);
+
+  const st = STATIONS.find((s) => s.type === 'patchpanel' && s.tier === 'easy');
+  // Too far away.
+  a.send({ t: 'event', kind: 'puz.claim', data: { s: st.idx } });
+  const far = await a.wait((m) => m.t === 'puz' && m.err === 'far');
+  assert.equal(far.s, st.idx);
+
+  // Teleport is a dev command; use it to get next to the station quickly.
+  a.send({ t: 'event', kind: 'dev.teleport', data: { x: st.stand.x, z: st.stand.z, yaw: st.stand.yaw } });
+  await a.wait((m) => m.t === 'correct' && Math.abs(m.x - st.stand.x) < 1e-6);
+  a.send({ t: 'event', kind: 'puz.claim', data: { s: st.idx } });
+  const open = await a.wait((m) => m.t === 'puz' && m.open);
+  assert.ok(open.view.holes.length >= 8);
+
+  // Another player sees the occupant, but no puzzle state, and can't claim it.
+  const b = await client('Bob');
+  const wb = await b.wait((m) => m.t === 'welcome');
+  assert.deepEqual(wb.stations.occ, [[st.idx, wa.id]]);
+  b.send({ t: 'event', kind: 'dev.teleport', data: { x: st.stand.x + 0.4, z: st.stand.z, yaw: 0 } });
+  await b.wait((m) => m.t === 'correct');
+  b.send({ t: 'event', kind: 'puz.claim', data: { s: st.idx } });
+  await b.wait((m) => m.t === 'puz' && m.err === 'busy');
+  // Moves from a non-occupant are ignored.
+  b.send({ t: 'event', kind: 'puz.move', data: { s: st.idx, m: { op: 'swap', a: 0, b: 1 } } });
+
+  // A swap from the occupant is applied and acknowledged.
+  a.send({ t: 'event', kind: 'puz.move', data: { s: st.idx, m: { op: 'swap', a: 0, b: 1 } } });
+  const reply = await a.wait((m) => m.t === 'puz' && m.ack);
+  assert.equal(reply.view.moves, 1);
+  assert.ok(!b.msgs.some((m) => m.t === 'puz' && m.view), 'Bob never sees the puzzle');
+
+  // Ada disconnects: the station is freed for everyone.
+  a.close();
+  await b.wait((m) => m.t === 'st' && m.u.some(([i, , occ]) => i === st.idx && occ === 0));
+  b.close();
+});
+
+test('stations: solving locks the station and broadcasts step 10', async () => {
+  const a = await client('Solver');
+  await a.wait((m) => m.t === 'welcome');
+  const st = STATIONS.find((s) => s.type === 'shards' && s.tier === 'easy');
+  a.send({ t: 'event', kind: 'dev.teleport', data: { x: st.stand.x, z: st.stand.z, yaw: st.stand.yaw } });
+  await a.wait((m) => m.t === 'correct');
+  a.send({ t: 'event', kind: 'puz.claim', data: { s: st.idx } });
+  const open = await a.wait((m) => m.t === 'puz' && m.open);
+  const n = open.view.pieces.length;
+  for (let i = 0; i < n; i++) {
+    a.send({ t: 'event', kind: 'puz.move', data: { s: st.idx, m: { op: 'drop', i, x: open.view.target.x, y: open.view.target.y, rot: 0 } } });
+    await new Promise((r) => setTimeout(r, 110)); // stay under the event rate limit
+  }
+  await a.wait((m) => m.t === 'event' && m.kind === 'puz.solved' && m.data.s === st.idx);
+  await a.wait((m) => m.t === 'st' && m.u.some(([i, step]) => i === st.idx && step === 10));
+  a.send({ t: 'event', kind: 'puz.claim', data: { s: st.idx } });
+  await a.wait((m) => m.t === 'puz' && m.err === 'solved');
+  a.close();
+});
+
+test('stations: walking away releases the station', async () => {
+  const a = await client('Wanderer');
+  const w = await a.wait((m) => m.t === 'welcome');
+  const me = w.players.find((p) => p.id === w.id);
+  const st = STATIONS.find((s) => s.type === 'decanting');
+  a.send({ t: 'event', kind: 'dev.teleport', data: { x: st.stand.x, z: st.stand.z, yaw: st.stand.yaw } });
+  await a.wait((m) => m.t === 'correct');
+  a.send({ t: 'event', kind: 'puz.claim', data: { s: st.idx } });
+  await a.wait((m) => m.t === 'puz' && m.open);
+  await walkTo(a, st.stand, { x: st.stand.x, z: st.stand.z + (st.stand.z > 0 ? -4.5 : 4.5) });
+  await a.wait((m) => m.t === 'puz' && m.closed === 'far', 4000);
+  void me;
+  a.close();
 });

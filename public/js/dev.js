@@ -1,0 +1,52 @@
+// Developer helpers for testing and screenshots. URL flags:
+//   ?station=dec-017     teleport next to that station on join
+//   &open=1              ...and start working on it
+//   ?solve=120&partial=60  fully solve 120 random stations and half-solve 60 more
+//   ?cam=overview        top-down view of the whole lab
+//   ?hud=0               hide the HUD and help box
+// From the console: lab.dev.goto('pat-004'), lab.dev.open('shd-010'),
+// lab.dev.solve(50, 20), lab.dev.reset(), lab.dev.overviewOn(true)
+import { STATIONS } from '/shared/lab-layout.js';
+
+export function setupDev({ net, me, lab, params }) {
+  const byId = new Map(STATIONS.map((s) => [s.id, s]));
+  const dev = {
+    overview: params.get('cam') === 'overview',
+    goto(id) {
+      const s = byId.get(id);
+      if (!s) return false;
+      net.send({ t: 'event', kind: 'dev.teleport', data: { x: s.stand.x, z: s.stand.z, yaw: s.stand.yaw } });
+      return true;
+    },
+    open(id) {
+      const s = byId.get(id);
+      if (!s || !dev.goto(id)) return false;
+      setTimeout(() => net.send({ t: 'event', kind: 'puz.claim', data: { s: s.idx } }), 350);
+      return true;
+    },
+    solve(n = 0, partial = 0, seed = 1) {
+      net.send({ t: 'event', kind: 'dev.solve', data: { n, partial, seed } });
+    },
+    reset() {
+      net.send({ t: 'event', kind: 'dev.reset' });
+    },
+    overviewOn(on = true) {
+      dev.overview = on;
+      lab.setOverview(on);
+    },
+    onWelcome() {
+      if (params.get('hud') === '0') document.body.classList.add('no-hud');
+      if (dev.overview) lab.setOverview(true);
+      const solve = Number(params.get('solve')) || 0;
+      const partial = Number(params.get('partial')) || 0;
+      if (solve || partial) dev.solve(solve, partial, Number(params.get('seed')) || 1);
+      const id = params.get('station');
+      if (id) {
+        if (params.get('open') === '1') setTimeout(() => dev.open(id), 300);
+        else dev.goto(id);
+      }
+    },
+    me,
+  };
+  return dev;
+}

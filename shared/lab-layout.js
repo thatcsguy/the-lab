@@ -2,7 +2,15 @@
 // Everything here is plain data + tiny pure helpers so both sides agree on the
 // room, the furniture colliders and the movement rules.
 
-export const ROOM = { minX: -12, maxX: 12, minZ: -9, maxZ: 9, height: 5 };
+import { LAYOUT, ALARM_BUTTON } from './layout/lab.js';
+import { buildLayout } from './layout/build.js';
+
+// The room, stations and furniture are generated from shared/layout/lab.js.
+export const BUILT = buildLayout(LAYOUT);
+export const ROOM = BUILT.room;
+export const STATIONS = BUILT.stations;
+export const FURNITURE = BUILT.furniture;
+export { LAYOUT, ALARM_BUTTON };
 
 export const PLAYER_RADIUS = 0.35;
 
@@ -23,38 +31,15 @@ export const NET = {
 // Server-side sanity limit for horizontal speed (run speed plus slack for jitter).
 export const MAX_SPEED = MOVE.run * 1.6;
 
-export const SPAWN = { x: 0, z: 6 };
+export const SPAWN = BUILT.spawn;
 
-// Furniture. x/z is the centre, w is size on X, d is size on Z, h is height.
-// Every entry is also an axis-aligned collider for walking.
-export const FURNITURE = [
-  { id: 'bench-west', type: 'bench', x: -5, z: 0, w: 4, d: 1.2, h: 0.95 },
-  { id: 'bench-east', type: 'bench', x: 5, z: 0, w: 4, d: 1.2, h: 0.95 },
-  { id: 'bench-back', type: 'bench', x: 0, z: -3.5, w: 5, d: 1.2, h: 0.95 },
-  { id: 'shelf-back-1', type: 'shelf', x: -8.5, z: -8.6, w: 3, d: 0.6, h: 2.6 },
-  { id: 'shelf-back-2', type: 'shelf', x: -4.5, z: -8.6, w: 3, d: 0.6, h: 2.6 },
-  { id: 'shelf-left-1', type: 'shelf', x: -11.6, z: -3, w: 0.6, d: 3, h: 2.6 },
-  { id: 'shelf-left-2', type: 'shelf', x: -11.6, z: 1, w: 0.6, d: 3, h: 2.6 },
-  { id: 'coil', type: 'coil', x: 8, z: -6, w: 1.6, d: 1.6, h: 3.6 },
-  { id: 'tank', type: 'tank', x: -8, z: 5.5, w: 1.8, d: 1.8, h: 2.6 },
-  { id: 'crate-1', type: 'crate', x: 10.2, z: 7.2, w: 1.4, d: 1.4, h: 1.4 },
-  { id: 'crate-2', type: 'crate', x: 8.6, z: 7.6, w: 1.2, d: 1.2, h: 1.0 },
-  { id: 'pedestal', type: 'pedestal', x: 3.5, z: 2.5, w: 0.6, d: 0.6, h: 1.0 },
-];
-
-// The one interactive object in the skeleton: a big red button on the pedestal
-// that toggles the lab alarm. It exists to prove out the discrete-event path
-// that puzzles will use later.
-export const ALARM_BUTTON = { x: 3.5, z: 2.5, reach: 1.8 };
+// How close (metres, from the station's stand point) you must be to start a
+// station, and how far you can wander before you're kicked off it.
+export const STATION_REACH = 2.2;
+export const STATION_LEAVE = 3.5;
 
 export function colliders() {
-  return FURNITURE.map((f) => ({
-    minX: f.x - f.w / 2,
-    maxX: f.x + f.w / 2,
-    minZ: f.z - f.d / 2,
-    maxZ: f.z + f.d / 2,
-    h: f.h,
-  }));
+  return BUILT.colliders;
 }
 
 export function clampToRoom(x, z, r = PLAYER_RADIUS) {
