@@ -1,0 +1,568 @@
+// The mess generator: turns LAYOUT (lab.js) into one big disorganised lab.
+// Puzzle stations land in small clusters of 1 to 4 of a kind on assorted,
+// slightly crooked furniture, mixed in with each other, partition baffles,
+// shelving, filing cabinets, junk piles and floor litter. Pure and
+// deterministic: the server and every client get exactly the same room.
+//
+// Each stage draws from its own random stream, so tuning one stage doesn't
+// reshuffle the others.
+import { rng, hashString } from '../rng.js';
+import { Grid, flood } from './grid.js';
+import { TEMPLATES, pinwheel, standFor } from './templates.js';
+import { CAB_DIMS, CAB_STAND } from '../filing/cabinet.js';
+
+const PLAYER_PAD = 0.4; // player radius plus a little slack
+const SPAWN_CLEAR = 4.5;
+
+const SOLID = {
+  barrel: { w: 0.7, d: 0.7, h: 0.95 },
+  crate: { w: 0.85, d: 0.85, h: 0.8 },
+  crateStack: { w: 0.9, d: 0.9, h: 1.55 },
+  boxPile: { w: 1.1, d: 0.9, h: 0.75 },
+  trolley: { w: 1.1, d: 0.6, h: 0.9 },
+  spool: { w: 0.95, d: 0.95, h: 0.55 },
+  glassBin: { w: 0.65, d: 0.65, h: 0.9 },
+  vat: { w: 1.5, d: 1.5, h: 1.2 },
+  cableReel: { w: 1.3, d: 0.9, h: 1.2 },
+  toppledShelf: { w: 2.2, d: 0.55, h: 0.5 },
+  pallet: { w: 1.2, d: 1.0, h: 0.16 },
+  drum: { w: 0.62, d: 0.62, h: 0.9 },
+  stool: { w: 0.45, d: 0.45, h: 0.62 },
+};
+const SOLID_WEIGHTS = [
+  ['barrel', 3], ['crate', 3], ['crateStack', 2], ['boxPile', 3], ['trolley', 2], ['spool', 1], ['glassBin', 1],
+  ['vat', 1], ['cableReel', 1], ['toppledShelf', 1], ['pallet', 2], ['drum', 2], ['stool', 2],
+];
+const PILE_KINDS = ['crate', 'boxPile', 'barrel', 'drum', 'crate', 'pallet'];
+const SOFT_WEIGHTS = [
+  ['puddle', 5], ['cableHeap', 3], ['bucket', 2], ['paper', 6], ['stool', 1], ['glassBits', 3], ['rag', 2], ['cone', 1], ['bottle', 3],
+];
+// Places items can sit on top of.
+const TOPS = new Set(['crate', 'crateStack', 'boxPile', 'pallet', 'drum', 'barrel', 'trolley']);
+
+function pickWeighted(r, list) {
+  const total = list.reduce((a, [, w]) => a + w, 0);
+  let x = r() * total;
+  for (const [k, w] of list) if ((x -= w) < 0) return k;
+  return list[list.length - 1][0];
+}
+
+// Local -> world for a cluster at (X, Z) turned by R.
+function xf(X, Z, R, x, z) {
+  const c = Math.cos(R);
+  const s = Math.sin(R);
+  return [X + x * c + z * s, Z - x * s + z * c];
+}
+
+function inRect(rect, x, z, pad = 0) {
+  return x >= rect.minX - pad && x <= rect.maxX + pad && z >= rect.minZ - pad && z <= rect.maxZ + pad;
+}
+
+export function generateMess(L) {
+  const room = L.room;
+  const grid = new Grid(room);
+  const core = grid.layer(); // furniture footprints
+  const resv = grid.layer(); // stand pads and cabinet aprons: keep clear
+  const hub = L.hub.rect;
+  const spawn = L.spawn;
+  const S = (name) => rng(hashString(`${L.seed}:${name}`));
+
+  const furniture = [];
+  const decor = [];
+  const clusters = [];
+  const stations = [];
+  const cabinets = [];
+
+  const addFurn = (f) => {
+    furniture.push(f);
+    grid.mark(core, f);
+    return f;
+  };
+
+  // ---- 1. Hub walls, hub props, landmarks ---------------------------------
+  for (const w of L.walls) {
+    const along = w.x === undefined ? 'x' : 'z';
+    const fixed = along === 'x' ? w.z : w.x;
+    const gaps = [...(w.doors ?? [])].sort((a, b) => a - b).map((c) => [c - w.doorWidth / 2, c + w.doorWidth / 2]);
+    let start = w.from;
+    const segs = [];
+    for (const [g0, g1] of gaps) {
+      if (g0 > start) segs.push([start, g0]);
+      start = Math.max(start, g1);
+    }
+    if (start < w.to) segs.push([start, w.to]);
+    for (const [a, b] of segs) {
+      const len = b - a;
+      const mid = (a + b) / 2;
+      addFurn({
+        id: `wall-${furniture.length}`,
+        type: 'wall',
+        x: along === 'x' ? mid : fixed,
+        z: along === 'x' ? fixed : mid,
+        w: along === 'x' ? len : L.wallThickness,
+        d: along === 'x' ? L.wallThickness : len,
+        h: L.wallHeight,
+      });
+    }
+  }
+  for (const p of L.props ?? []) addFurn({ ...p });
+
+  const LM = L.landmarks;
+  decor.push({ kind: 'megaVat', x: LM.megaVat.x, z: LM.megaVat.z, ry: 0 });
+  addFurn({ id: 'megavat', type: 'vat', x: LM.megaVat.x, z: LM.megaVat.z, w: 3.4, d: 3.4, h: 3, render: false });
+  decor.push({ kind: 'serverTower', x: LM.serverTower.x, z: LM.serverTower.z, ry: 0 });
+  addFurn({ id: 'tower', type: 'tower', x: LM.serverTower.x, z: LM.serverTower.z, w: 2.2, d: 2.2, h: 4, render: false });
+  // The kiln hangs from the ceiling: rendered, but no floor footprint.
+  furniture.push({ id: 'kiln', type: 'kiln', x: LM.kiln.x, z: LM.kiln.z, w: 0.01, d: 0.01, h: 0, collide: false });
+
+  // Keep the kiln's pinwheel spot clear until the clusters go down.
+  const kilnPad = { x: LM.kiln.x, z: LM.kiln.z, w: 6, d: 6 };
+  grid.mark(resv, kilnPad);
+
+  // ---- 2. Baffles and shelf runs -------------------------------------------
+  {
+    const r = S('baffles');
+    const B = L.mess.baffles;
+    let made = 0;
+    let stubs = 0;
+    for (let tries = 0; made < B.count && tries < 2000; tries++) {
+      const len = r.float(B.len[0], B.len[1]);
+      const alongX = r() < 0.5;
+      let x;
+      let z;
+      if (stubs < B.stubs) {
+        // A stub sticking out from an outer wall.
+        const side = r.int(4);
+        if (side < 2) {
+          x = r.float(room.minX + 6, room.maxX - 6);
+          z = side === 0 ? room.minZ + len / 2 : room.maxZ - len / 2;
+        } else {
+          z = r.float(room.minZ + 6, room.maxZ - 6);
+          x = side === 2 ? room.minX + len / 2 : room.maxX - len / 2;
+        }
+        const rect = side < 2 ? { x, z, w: L.wallThickness, d: len } : { x, z, w: len, d: L.wallThickness };
+        if (!ok(rect, 7, true)) continue;
+        addFurn({ id: `baffle-${made}`, type: 'wall', ...rect, h: L.wallHeight });
+        stubs++;
+        made++;
+        continue;
+      }
+      x = r.float(room.minX + 6, room.maxX - 6);
+      z = r.float(room.minZ + 5, room.maxZ - 5);
+      const rect = alongX ? { x, z, w: len, d: L.wallThickness } : { x, z, w: L.wallThickness, d: len };
+      if (!grid.inside(rect, 4)) continue;
+      if (!ok(rect, 7, false)) continue;
+      addFurn({ id: `baffle-${made}`, type: 'wall', ...rect, h: L.wallHeight });
+      made++;
+    }
+    function ok(rect, spread, stub) {
+      if (inRect(hub, rect.x, rect.z, 4 + Math.max(rect.w, rect.d) / 2)) return false;
+      if (Math.hypot(rect.x - spawn.x, rect.z - spawn.z) < 8) return false;
+      if (!stub && !grid.inside(rect, 4)) return false;
+      return !grid.any(core, rect, spread) && !grid.any(resv, rect, 1);
+    }
+    for (let k = 0, tries = 0; k < L.mess.shelfRuns && tries < 2000; tries++) {
+      const ry = r() < 0.5 ? 0 : Math.PI / 2;
+      const rect = { x: r.float(room.minX + 5, room.maxX - 5), z: r.float(room.minZ + 5, room.maxZ - 5), w: 3.0, d: 1.1, ry };
+      if (inRect(hub, rect.x, rect.z, 5) || Math.hypot(rect.x - spawn.x, rect.z - spawn.z) < 8) continue;
+      if (grid.any(core, rect, 4.5) || grid.any(resv, rect, 1.5)) continue;
+      addFurn({ id: `shelfrun-${k}`, type: 'shelfRun', ...rect, h: 2.3 });
+      k++;
+    }
+  }
+
+  // ---- 3. Filing cabinets ---------------------------------------------------
+  {
+    const r = S('cabinets');
+    const WALL_RY = { N: 0, S: Math.PI, W: Math.PI / 2, E: -Math.PI / 2 };
+    const place = (spec, x, z, ry) => {
+      const dims = CAB_DIMS[spec.tier];
+      const cab = { tier: spec.tier, x, z, ry, ...dims };
+      const front = standFor(x, z, ry, dims.d + (CAB_STAND - 0.7) * 2);
+      const apron = cabApron(cab);
+      return { cab, apron, stand: front };
+    };
+    const cabApron = (cab) => {
+      const [ax, az] = xf(cab.x, cab.z, cab.ry, 0, cab.d / 2 + 0.9);
+      return { x: ax, z: az, w: cab.w + 0.4, d: 1.8, ry: cab.ry };
+    };
+    const commit = (p) => {
+      const id = `cab-${String(cabinets.length + 1).padStart(2, '0')}`;
+      cabinets.push({ id, idx: cabinets.length, ...p.cab, stand: p.stand });
+      addFurn({ id, type: 'filingCab', x: p.cab.x, z: p.cab.z, w: p.cab.w, d: p.cab.d, h: p.cab.h, ry: p.cab.ry, render: false });
+      grid.mark(resv, p.apron);
+    };
+    const free = (p, gap) => {
+      const rect = { x: p.cab.x, z: p.cab.z, w: p.cab.w, d: p.cab.d, ry: p.cab.ry };
+      return grid.inside(rect, 0.02) && !grid.any(core, rect, gap) && !grid.any(resv, rect, 0.3) && grid.inside(p.apron, 0.3) && !grid.any(core, p.apron, 0.35);
+    };
+    let midPair = null;
+    for (const spec of L.filing.cabinets) {
+      const dims = CAB_DIMS[spec.tier];
+      if (spec.fixed) {
+        commit(place(spec, spec.fixed.x, spec.fixed.z, spec.fixed.ry));
+        continue;
+      }
+      if (spec.mid !== undefined) {
+        if (!midPair) {
+          for (let tries = 0; tries < 2000; tries++) {
+            const x = r.float(room.minX + 10, room.maxX - 10);
+            const z = r.float(room.minZ + 8, room.maxZ - 8);
+            const ry = r() < 0.5 ? 0 : Math.PI / 2;
+            if (inRect(hub, x, z, 6)) continue;
+            const [ax, az] = xf(x, z, ry, 0, -dims.d / 2);
+            const [bx, bz] = xf(x, z, ry, 0, dims.d / 2);
+            const a = place(spec, ax, az, ry + Math.PI);
+            const b = place(spec, bx, bz, ry);
+            if (!free(a, 2.5) || !free(b, 2.5)) continue;
+            midPair = [a, b];
+            break;
+          }
+          if (!midPair) throw new Error('layout: no room for the mid-floor filing pair');
+        }
+        commit(midPair[spec.mid]);
+        continue;
+      }
+      const ry = WALL_RY[spec.wall];
+      let done = false;
+      for (let tries = 0; tries < 2000 && !done; tries++) {
+        const along = spec.at ?? (spec.wall === 'N' || spec.wall === 'S' ? r.float(room.minX + 3, room.maxX - 3) : r.float(room.minZ + 3, room.maxZ - 3));
+        const off = dims.d / 2 + 0.13; // clear of the wainscot
+        let x;
+        let z;
+        if (spec.wall === 'N') [x, z] = [along, room.minZ + off];
+        else if (spec.wall === 'S') [x, z] = [along, room.maxZ - off];
+        else if (spec.wall === 'W') [x, z] = [room.minX + off, along];
+        else [x, z] = [room.maxX - off, along];
+        const p = place(spec, x, z, ry);
+        if (spec.at === undefined && (inRect(hub, x, z, 3) || !free(p, 3))) continue;
+        commit(p);
+        done = true;
+      }
+      if (!done) throw new Error(`layout: no wall space for a tier ${spec.tier} cabinet`);
+    }
+  }
+
+  // ---- 4. Station clusters ---------------------------------------------------
+  const C = L.mess.clusters;
+  const puzzleJobs = L.jobs.filter((j) => j.puzzle);
+  const noBuild = (x, z) => inRect(hub, x, z, 1.5);
+  {
+    const r = S('clusters');
+    const list = [];
+    // Anchor: the pinwheel under the kiln.
+    const shd = puzzleJobs.find((j) => j.puzzle === 'shards');
+    const anchor = { job: shd, size: 4, tpl: pinwheel(), anchor: true };
+    for (const job of puzzleJobs) {
+      let left = job.count - (job === shd ? 4 : 0);
+      const weights = Object.entries(C.sizeWeights).map(([k, w]) => [Number(k), w]);
+      while (left > 0) {
+        const n = Math.min(left, pickWeighted(r, weights));
+        const variants = TEMPLATES[job.puzzle][n];
+        list.push({ job, size: n, tpl: variants[r.int(variants.length)]() });
+        left -= n;
+      }
+    }
+    r.shuffle(list);
+    list.sort((a, b) => b.size - a.size);
+    list.unshift(anchor);
+
+    const gapOf = (relax) => [C.gap, C.gap, 0.95, 0.85][relax];
+    const tryPlace = (cl, X, Z, R, relax, wallBacked) => {
+      const gap = gapOf(relax);
+      const furn = cl.tpl.furn.map((f) => {
+        const [x, z] = xf(X, Z, R, f.x, f.z);
+        return { ...f, x, z, ry: R + (f.ry ?? 0) };
+      });
+      const st = cl.tpl.stations.map((s) => {
+        const [x, z] = xf(X, Z, R, s.x, s.z);
+        const ry = R + s.ry;
+        return { x, z, ry, y: s.y, depth: s.depth, stand: standFor(x, z, ry, s.depth) };
+      });
+      for (const f of furn) {
+        if (!grid.inside(f, wallBacked ? 0.1 : 0.9)) return null;
+        if (grid.any(core, f, gap)) return null;
+        if (grid.any(resv, f, 0.35)) return null;
+        if (noBuild(f.x, f.z)) return null;
+      }
+      const pads = st.map((s) => {
+        const [px, pz] = xf(s.x, s.z, s.ry, 0, s.depth / 2 + 0.6);
+        return { x: px, z: pz, w: 1.1, d: 1.2, ry: s.ry };
+      });
+      for (const p of pads) {
+        if (!grid.inside(p, 0.15)) return null;
+        if (grid.any(core, p, 0.35)) return null;
+        if (noBuild(p.x, p.z)) return null;
+        if (Math.hypot(p.x - spawn.x, p.z - spawn.z) < SPAWN_CLEAR) return null;
+      }
+      return { furn, st, pads, X, Z, R };
+    };
+    const nearest = (x, z) => {
+      let best = Infinity;
+      let who = null;
+      for (const c of clusters) {
+        const d = Math.hypot(c.x - x, c.z - z);
+        if (d < best) [best, who] = [d, c];
+      }
+      return { d: best, c: who };
+    };
+    const skewOf = (cl, relax) => {
+      if (relax >= 1) return 0;
+      const k = r();
+      if (k < 0.25) return 0;
+      if (k < 0.85 || cl.size > 2) return (r() - 0.5) * 2 * 0.21;
+      return r() * Math.PI * 2;
+    };
+    const WALLS = [
+      { ry: 0, at: (u, b) => [u, room.minZ + b] },
+      { ry: Math.PI, at: (u, b) => [u, room.maxZ - b] },
+      { ry: Math.PI / 2, at: (u, b) => [room.minX + b, u] },
+      { ry: -Math.PI / 2, at: (u, b) => [room.maxX - b, u] },
+    ];
+
+    for (const cl of list) {
+      let placed = null;
+      if (cl.anchor) {
+        grid.mark(resv, kilnPad, 0, 0);
+        placed = tryPlace(cl, LM.kiln.x, LM.kiln.z, 0.2, 0, false);
+        if (!placed) throw new Error('layout: the kiln pinwheel does not fit');
+      }
+      const mode = cl.tpl.oneSided && r() < C.wallBacked ? 'wall' : r() < C.satellite ? 'sat' : 'free';
+      const mates = clusters.filter((c) => c.job === cl.job.id);
+      for (let relax = 0; relax < 4 && !placed; relax++) {
+        const cands = [];
+        for (let tries = 0; tries < 500 && cands.length < 12; tries++) {
+          let X;
+          let Z;
+          let R;
+          let wallBacked = false;
+          const m = relax >= 2 ? 'free' : mode;
+          if (m === 'wall') {
+            const w = WALLS[r.int(4)];
+            const u = w.ry === 0 || w.ry === Math.PI ? r.float(room.minX + 2, room.maxX - 2) : r.float(room.minZ + 2, room.maxZ - 2);
+            const sk = relax ? 0 : (r() - 0.5) * 0.1;
+            [X, Z] = w.at(u, cl.tpl.back + 0.13 + Math.abs(sk) * 1.5);
+            R = w.ry + sk;
+            wallBacked = true;
+          } else if (m === 'sat' && mates.length) {
+            const mate = mates[r.int(mates.length)];
+            const a = r() * Math.PI * 2;
+            const d = r.float(3.2, 5.2) + cl.size * 0.3;
+            X = mate.x + Math.cos(a) * d;
+            Z = mate.z + Math.sin(a) * d;
+            R = r.int(4) * (Math.PI / 2) + skewOf(cl, relax);
+          } else {
+            X = r.float(room.minX + 1, room.maxX - 1);
+            Z = r.float(room.minZ + 1, room.maxZ - 1);
+            R = r.int(4) * (Math.PI / 2) + skewOf(cl, relax);
+          }
+          const p = tryPlace(cl, X, Z, R, relax, wallBacked);
+          if (!p) continue;
+          const nn = nearest(X, Z);
+          // Keep kinds mixed: mostly refuse to sit right next to your own kind.
+          if (m !== 'sat' && relax < 2 && clusters.some((o) => o.job === cl.job.id && Math.hypot(o.x - X, o.z - Z) < 6.5) && r() < 0.85) continue;
+          p.score = m === 'sat' ? 0 : -Math.min(nn.d, C.spacing * 1.6); // spread out (best candidate)
+          cands.push(p);
+        }
+        if (cands.length) placed = cands.reduce((a, b) => (b.score < a.score ? b : a));
+      }
+      if (!placed) throw new Error(`layout: could not place a ${cl.size}-cluster of ${cl.job.id}`);
+      const ci = clusters.length;
+      clusters.push({ job: cl.job.id, x: placed.X, z: placed.Z, ry: placed.R, size: cl.size });
+      for (const f of placed.furn) addFurn({ ...f, id: `cl${ci}-${f.type}-${furniture.length}`, job: cl.job.id });
+      for (const p of placed.pads) grid.mark(resv, p);
+      for (const d of cl.tpl.decor ?? []) {
+        const [x, z] = xf(placed.X, placed.Z, placed.R, d.x, d.z);
+        decor.push({ kind: d.kind, x, z, ry: placed.R });
+      }
+      placed.st.forEach((s, k) => stations.push({ ...s, job: cl.job.id, type: cl.job.puzzle, cluster: ci, k }));
+    }
+  }
+
+  // ---- 5. Solid clutter and junk piles ------------------------------------------
+  const clutter = [];
+  {
+    const r = S('clutter');
+    const N = L.mess.clutter;
+    const fits = (rect, hug, inHubOk) => {
+      if (!grid.inside(rect, 0.05)) return false;
+      if (grid.any(resv, rect, 0.45)) return false;
+      if (!inHubOk && inRect(hub, rect.x, rect.z, 1)) return false;
+      if (Math.hypot(rect.x - spawn.x, rect.z - spawn.z) < SPAWN_CLEAR) return false;
+      if (hug) return !grid.any(core, rect, 0.02) && grid.any(core, rect, 0.3);
+      return !grid.any(core, rect, 1.0);
+    };
+    const add = (kind, rect, pile = -1) => {
+      const c = { kind, ...rect, h: SOLID[kind].h, solid: true, pile, s: 0.85 + r() * 0.3, seed: (r() * 1e9) | 0 };
+      clutter.push(c);
+      grid.mark(core, rect);
+      return c;
+    };
+    // Piles first: 3 to 6 touching pieces.
+    for (let p = 0, tries = 0; p < N.piles && tries < 3000; tries++) {
+      const cx = r.float(room.minX + 2, room.maxX - 2);
+      const cz = r.float(room.minZ + 2, room.maxZ - 2);
+      if (inRect(hub, cx, cz, 3)) continue;
+      const n = 3 + r.int(4);
+      const pieces = [];
+      for (let k = 0; k < n * 4 && pieces.length < n; k++) {
+        const kind = PILE_KINDS[r.int(PILE_KINDS.length)];
+        const sz = SOLID[kind];
+        const a = r() * Math.PI * 2;
+        const d = pieces.length ? 0.5 + r() * 0.6 : 0;
+        const rect = { x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d, w: sz.w, d: sz.d, ry: r() * Math.PI };
+        if (!grid.inside(rect, 0.05) || grid.any(core, rect, pieces.length ? 0.02 : 1.0) || grid.any(resv, rect, 0.45)) continue;
+        if (Math.hypot(rect.x - spawn.x, rect.z - spawn.z) < SPAWN_CLEAR) continue;
+        pieces.push(add(kind, rect, p));
+      }
+      if (pieces.length >= 3) p++;
+      else for (const c of pieces.splice(0)) removeClutter(c);
+    }
+    for (let k = 0, tries = 0; k < N.solid && tries < 20000; tries++) {
+      const kind = pickWeighted(r, SOLID_WEIGHTS);
+      const sz = SOLID[kind];
+      const rect = { x: r.float(room.minX + 0.6, room.maxX - 0.6), z: r.float(room.minZ + 0.6, room.maxZ - 0.6), w: sz.w, d: sz.d, ry: r() * Math.PI * 2 };
+      const inHub = inRect(hub, rect.x, rect.z, 1);
+      if (inHub && r() > 0.25) continue;
+      if (!fits(rect, r() < 0.55, inHub)) continue;
+      add(kind, rect);
+      k++;
+    }
+    function removeClutter(c) {
+      const i = clutter.indexOf(c);
+      if (i >= 0) clutter.splice(i, 1);
+      grid.mark(core, c, 0, 0);
+    }
+  }
+
+  // ---- 6. Reachability: every stand and cabinet must be walkable from spawn ----
+  const colliderRects = () => [...furniture.filter((f) => f.collide !== false && f.w > 0.05), ...clutter];
+  let reach;
+  {
+    for (let attempt = 0; ; attempt++) {
+      const blocked = grid.layer();
+      for (const f of colliderRects()) grid.mark(blocked, f, PLAYER_PAD);
+      reach = flood(grid, blocked, spawn.x, spawn.z);
+      const stuck = [...stations.map((s) => s.stand), ...cabinets.map((c) => c.stand)].filter((p) => !reach[grid.idx(p.x, p.z)]);
+      if (!stuck.length) break;
+      if (attempt >= 40) throw new Error(`layout: ${stuck.length} stand points unreachable`);
+      // Knock out the junk nearest the first stuck stand and try again.
+      const p = stuck[0];
+      let best = null;
+      let bd = Infinity;
+      for (const c of clutter) {
+        const d = Math.hypot(c.x - p.x, c.z - p.z);
+        if (d < bd) [bd, best] = [d, c];
+      }
+      if (!best || bd > 12) throw new Error(`layout: stand at ${p.x.toFixed(1)},${p.z.toFixed(1)} is walled in`);
+      clutter.splice(clutter.indexOf(best), 1);
+      grid.mark(core, best, 0, 0);
+    }
+  }
+  const reachable = (x, z, within = 0) => {
+    if (!within) return !!reach[grid.idx(x, z)];
+    let ok = false;
+    grid.each({ x, z, w: 0, d: 0 }, within, (k) => (ok = !!reach[k]));
+    return ok;
+  };
+
+  // ---- 7. Loose item spots for the filing system --------------------------------
+  const itemSpots = [];
+  {
+    const r = S('items');
+    const n = L.filing.items;
+    const far = (x, z, d) => itemSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= d);
+    const tops = clutter.filter((c) => TOPS.has(c.kind));
+    for (let tries = 0; itemSpots.length < n && tries < 40000; tries++) {
+      const k = r();
+      const spacing = tries < 20000 ? 1.5 : 1.0;
+      if (k < 0.2 && tops.length) {
+        const c = tops[r.int(tops.length)];
+        if (!far(c.x, c.z, spacing) || !reachable(c.x, c.z, 1.1)) continue;
+        if (itemSpots.some((s) => s.on === c)) continue;
+        itemSpots.push({ x: c.x + (r() - 0.5) * 0.2, y: c.h, z: c.z + (r() - 0.5) * 0.2, ry: r() * Math.PI * 2, lie: 0, on: c });
+        continue;
+      }
+      const x = r.float(room.minX + 0.5, room.maxX - 0.5);
+      const z = r.float(room.minZ + 0.5, room.maxZ - 0.5);
+      if (!far(x, z, spacing)) continue;
+      const cell = grid.idx(x, z);
+      if (core[cell] || resv[cell]) continue;
+      if (Math.hypot(x - spawn.x, z - spawn.z) < 2.5) continue;
+      if (inRect(hub, x, z) && r() > 0.35) continue;
+      const tucked = k < 0.35;
+      if (tucked) {
+        // Hard against something, but you can still reach it.
+        if (!grid.any(core, { x, z, w: 0.3, d: 0.3 }, 0.25) || grid.any(core, { x, z, w: 0.24, d: 0.24 }, 0)) continue;
+        if (!reachable(x, z, 1.0)) continue;
+      } else if (!reachable(x, z)) continue;
+      itemSpots.push({ x, y: 0, z, ry: r() * Math.PI * 2, lie: r() < 0.35 ? 1 : 0 });
+    }
+    if (itemSpots.length < n) throw new Error(`layout: only ${itemSpots.length} of ${n} item spots`);
+    for (const s of itemSpots) delete s.on;
+    r.shuffle(itemSpots);
+  }
+
+  // ---- 8. Soft litter, linked to the stations around it ---------------------------
+  const soft = [];
+  {
+    const r = S('soft');
+    const N = L.mess.clutter;
+    const link = (x, z) => {
+      const near = stations
+        .map((s, i) => [i, Math.hypot(s.x - x, s.z - z)])
+        .sort((a, b) => a[1] - b[1])
+        .filter(([, d], k) => k < 2 || d < 8)
+        .slice(0, 4)
+        .map(([i]) => i);
+      return near;
+    };
+    const put = (kind, n) => {
+      for (let k = 0, tries = 0; k < n && tries < n * 30; tries++) {
+        const x = r.float(room.minX + 0.4, room.maxX - 0.4);
+        const z = r.float(room.minZ + 0.4, room.maxZ - 0.4);
+        const inHub = inRect(hub, x, z);
+        if (inHub && r() > 0.12) continue;
+        const k0 = kind ?? pickWeighted(r, SOFT_WEIGHTS);
+        const big = k0 === 'puddle' || k0 === 'grime';
+        if (!big && core[grid.idx(x, z)]) continue;
+        if (k0 === 'stool' || k0 === 'cone' || k0 === 'bucket') {
+          if (grid.any(core, { x, z, w: 0.5, d: 0.5 }, 0.1)) continue;
+        }
+        soft.push({ kind: k0, x, z, ry: r() * Math.PI * 2, s: 0.7 + r() * 0.6, near: link(x, z), at: r.float(0.15, 0.95), seed: (r() * 1e9) | 0 });
+        k++;
+      }
+    };
+    put(null, N.soft);
+    put('grime', N.grime);
+  }
+
+  // ---- 9. Tiers: easier near the break room, but every corner mixed -------------
+  {
+    const r = S('tiers');
+    const maxD = Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ);
+    for (const job of puzzleJobs) {
+      const mine = stations.filter((s) => s.job === job.id);
+      const order = mine.map((s) => ({ s, key: (0.6 * Math.hypot(s.x - spawn.x, s.z - spawn.z)) / maxD + 0.4 * r() }));
+      order.sort((a, b) => a.key - b.key);
+      const tiers = [];
+      for (const [t, n] of Object.entries(job.tiers)) for (let i = 0; i < n; i++) tiers.push(t);
+      if (tiers.length !== mine.length) throw new Error(`layout: ${job.id} tiers add up to ${tiers.length}, expected ${mine.length}`);
+      order.forEach((o, k) => (o.s.tier = tiers[k]));
+    }
+  }
+
+  // ---- 10. Ids: number each job north to south ------------------------------------
+  const out = [];
+  for (const job of puzzleJobs) {
+    const mine = stations.filter((s) => s.job === job.id);
+    mine.sort((a, b) => {
+      const A = clusters[a.cluster];
+      const B = clusters[b.cluster];
+      return A.z - B.z || A.x - B.x || a.k - b.k;
+    });
+    mine.forEach((s, n) => out.push({ ...s, id: `${job.id}-${String(n + 1).padStart(3, '0')}` }));
+  }
+
+  return { furniture, stations: out, decor, clutter, soft, cabinets, itemSpots, clusters, grid, reach };
+}

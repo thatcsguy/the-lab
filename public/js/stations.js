@@ -138,7 +138,7 @@ const LIVE_HIDES = {
 };
 
 export function buildStations(scene) {
-  const zoneColor = Object.fromEntries(LAYOUT.zones.map((z) => [z.id, new THREE.Color(z.color ?? '#ffffff')]));
+  const zoneColor = Object.fromEntries(LAYOUT.jobs.map((z) => [z.id, new THREE.Color(z.color ?? "#ffffff")]));
   const byType = new Map(); // type -> { stations: [], layers }
   for (const s of STATIONS) {
     if (!byType.has(s.type)) byType.set(s.type, { stations: [] });
@@ -208,7 +208,7 @@ export function buildStations(scene) {
     const gs = 2.2 + r() * 0.8;
     grimeAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx + (r() - 0.5) * 0.4, 0.014, cz + (r() - 0.5) * 0.4), q.setFromAxisAngle(UP, r() * 6.28), new THREE.Vector3(gs, 1, gs * 0.8));
     shineAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(3.1, 1, 3.1));
-    shine.setColorAt(s.idx, zoneColor[s.zone].clone().lerp(new THREE.Color('#ffffff'), 0.55));
+    shine.setColorAt(s.idx, zoneColor[s.job].clone().lerp(new THREE.Color('#ffffff'), 0.55));
   }
   scene.add(grime, shine);
 
@@ -286,17 +286,18 @@ export function buildStations(scene) {
   let nextPart = 0;
   const WHITE = new THREE.Color('#ffffff');
 
-  // A soft sparkle in white and the zone colour: this spot is clean now.
+  // A soft sparkle in white and the job colour: this spot is clean now.
   function celebrate(idx) {
     const s = STATIONS[idx];
-    if (!s) return;
-    const zc = zoneColor[s.zone];
-    for (let k = 0; k < 24; k++) {
+    if (s) celebrateAt(s.x, s.y, s.z, zoneColor[s.job]);
+  }
+  function celebrateAt(x, y, z, zc, n = 24, spread = 0.3) {
+    for (let k = 0; k < n; k++) {
       const i = nextPart;
       nextPart = (nextPart + 1) % MAXP;
       const a = Math.random() * Math.PI * 2;
       const sp = 0.4 + Math.random() * 0.9;
-      partPos.set([s.x + Math.cos(a) * 0.3, s.y + 0.2, s.z + Math.sin(a) * 0.3], i * 3);
+      partPos.set([x + Math.cos(a) * spread, y + 0.2, z + Math.sin(a) * spread], i * 3);
       partVel.set([Math.cos(a) * sp * 0.5, 1.0 + Math.random() * 1.2, Math.sin(a) * sp * 0.5], i * 3);
       const c = k % 2 ? zc : WHITE;
       partCol.set([c.r, c.g, c.b], i * 3);
@@ -406,6 +407,7 @@ export function buildStations(scene) {
       if (step >= 10 && was < 10) pops.set(idx, performance.now());
     },
     celebrate,
+    celebrateAt,
     // Swap one station's instanced layers out for a live Group (-1 for none).
     setActive(idx) {
       const prev = active;

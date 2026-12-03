@@ -79,6 +79,7 @@ export class StationManager {
     if (!e) return;
     if (player.station != null && player.station !== idx) this.release(player);
     const refuse = (err) => this.send(player, { t: 'puz', s: idx, err });
+    if (player.holding != null) return refuse('hands');
     if (e.state.solved) return refuse('solved');
     if (e.occ && e.occ !== player.id) return refuse('busy');
     const st = e.def.stand;
@@ -194,7 +195,7 @@ export class StationManager {
       // Only stations someone has touched; untouched ones regenerate from the seed.
       if (e.state && (e.state.moves || e.state.restarts || e.state.solved || e.step)) stations[e.def.id] = e.state;
     }
-    const data = JSON.stringify({ layoutSeed: LAYOUT.seed, saved: new Date().toISOString(), stations });
+    const data = JSON.stringify({ layoutSeed: LAYOUT.seed, saved: new Date().toISOString(), stations, ...(this.saveExtra?.() ?? {}) });
     fs.mkdirSync(path.dirname(this.savePath), { recursive: true });
     fs.writeFileSync(`${this.savePath}.tmp`, data);
     fs.renameSync(`${this.savePath}.tmp`, this.savePath);
@@ -208,6 +209,7 @@ export class StationManager {
       return;
     }
     if (data.layoutSeed !== LAYOUT.seed) return;
+    this.loaded = data;
     let n = 0;
     for (const e of this.entries) {
       const st = data.stations?.[e.def.id];

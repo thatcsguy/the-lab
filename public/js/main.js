@@ -6,6 +6,10 @@ import { Controls } from './controls.js';
 import { Net } from './net.js';
 import { StationView } from './station-view.js';
 import { setupDev } from './dev.js';
+import { buildItems } from './items.js';
+import { buildCabinets } from './filing.js';
+import { CabinetView } from './cabinet-view.js';
+import { slotCount } from '/shared/filing/cabinet.js';
 import {
   NET,
   ALARM_BUTTON,
@@ -55,12 +59,18 @@ try {
   localStorage.setItem('lab.name', myName);
 } catch {}
 
-const me = { id: null, x: 0, y: 0, z: 0, yaw: 0, avatar: null, station: null };
+const me = { id: null, x: 0, y: 0, z: 0, yaw: 0, avatar: null, station: null, holding: -1, cab: -1 };
 const remotes = new Map(); // id -> { info, avatar, buffer: [{time, x, y, z, yaw}], last: {x, z} }
 const workingAt = new Map(); // playerId -> station idx
 let world = {};
 let walkTo = null; // { x, z, yaw } while auto-walking to a station
-let camMode = { k: 0, target: 0, lift: 0 }; // 0 = follow camera, 1 = station close-up
+let camMode = { k: 0, target: 0, lift: 0 }; // 0 = follow camera, 1 = station or cabinet close-up
+let activeView = null; // whichever close-up the camera is easing toward / away from
+
+// The Doctor's Filing System (set up from the welcome message).
+const TAKE_REACH = 1.6;
+const CAB_REACH = 1.6;
+let fil = null; // { data, items, cabinets, view, state: [], slots: [[]], holders: Map }
 
 const ui = new StationView({
   scene: lab.scene,
@@ -70,6 +80,7 @@ const ui = new StationView({
   send: (m) => me.station != null && net.send({ t: 'event', kind: 'puz.move', data: { s: me.station, m } }),
   onClose: (reason) => leaveStation(reason),
 });
+activeView = ui;
 
 // ---- Networking -----------------------------------------------------------
 
@@ -109,6 +120,7 @@ const net = new Net({
       }
       refreshProgress();
     }
+    if (msg.filing && !fil) initFiling(msg.filing);
     updateRoster();
     dev.onWelcome();
   },
@@ -153,7 +165,7 @@ const net = new Net({
       if (occ) workingAt.set(occ, idx);
       stations.setStation(idx, step, occ, colorOf(occ));
     }
-    refreshProgress();
+    refreshProgress(msg.u.map((u) => u[0]));
   },
   puz(msg) {
     const st = STATIONS[msg.s];
@@ -173,7 +185,47 @@ const net = new Net({
     }
     if (me.station === msg.s) ui.update(msg);
   },
+  fil(msg) {
+    if (!fil) return;
+    if (msg.answer) {
+      dev.lastAnswer = msg.answer;
+      return;
+    }
+    if (msg.err) {
+      // Someone beat you to that slot: it stays in your hands.
+      if (fil.view.isOpen) fil.view.resolved(false);
+      return;
+    }
+    const fx = new Map((msg.fx ?? []).map((f) => [f[0], f]));
+    const cabs = new Set();
+    for (const [i, ...st] of msg.u) {
+      const f = fx.get(i);
+      const prev = fil.state[i];
+      if (prev?.[0] === 2) cabs.add(prev[1]);
+      if (st[0] === 2) cabs.add(st[1]);
+      let how = 'glide';
+      let from = null;
+      if (f?.[1] === 'spit') {
+        how = 'spit';
+        from = fil.items.slotPose(f[2], f[3]);
+        fil.cabinets.blink(f[2]);
+      }
+      applyItem(i, st, how, from);
+      if (f && f[4] === me.id && fil.view.isOpen) fil.view.resolved(f[1] === 'ok');
+    }
+    for (const c of cabs) refreshCab(c);
+    refreshProgress([]);
+  },
   event(msg) {
+    if (msg.kind === 'fil.done') {
+      avatarOf(msg.by)?.showEmote('cheer', performance.now());
+      const cab = BUILT.cabinets[msg.data.c];
+      if (cab) {
+        const col = new THREE.Color(LAYOUT.jobs.find((j) => j.id === 'fil')?.color ?? '#e8c15a');
+        for (const fx of [-0.3, 0, 0.3]) stations.celebrateAt(cab.x + Math.cos(cab.ry) * fx * cab.w, cab.h * 0.6, cab.z - Math.sin(cab.ry) * fx * cab.w, col, 30, 0.5);
+      }
+      return;
+    }
     if (msg.kind === 'emote') {
       avatarOf(msg.by)?.showEmote(msg.data.emote, performance.now());
     } else if (msg.kind === 'puz.solved') {
@@ -217,22 +269,137 @@ function updateRoster() {
   refreshProgress();
 }
 
-// Overall and per-zone progress for the HUD, signs, grime and lighting.
-function refreshProgress() {
-  const zones = {};
+// Overall and per-job progress for the scoreboard, lighting and litter.
+// `changed` lists stations that moved (null = recheck everything).
+function refreshProgress(changed = null) {
+  const jobs = {};
+  for (const j of LAYOUT.jobs) if (j.puzzle) jobs[j.id] = { solved: 0, count: 0 };
   let sum = 0;
-  for (const z of LAYOUT.zones) if (z.puzzle) zones[z.id] = { solved: 0, count: 0, frac: 0, name: z.name, color: z.color };
   for (const s of STATIONS) {
     const step = stations.steps[s.idx];
-    const z = zones[s.zone];
+    const z = jobs[s.job];
     z.count++;
-    z.frac += step / 10;
     if (step >= 10) z.solved++;
     sum += step / 10;
   }
-  for (const z of Object.values(zones)) z.frac /= Math.max(1, z.count);
-  const p = { total: sum / STATIONS.length, zones, crew: (me.id != null ? 1 : 0) + remotes.size };
-  lab.setProgress(p);
+  const fil = filingProgress();
+  if (fil.total) jobs.fil = { solved: fil.shelved, count: fil.total };
+  const total = (sum + 0.5 * fil.shelved) / (STATIONS.length + 0.5 * fil.total);
+  lab.setProgress({ total, jobs, crew: (me.id != null ? 1 : 0) + remotes.size });
+  lab.setLocal(stations.steps, changed);
+}
+function filingProgress() {
+  if (!fil) return { shelved: 0, total: 0 };
+  let shelved = 0;
+  let total = 0;
+  fil.state.forEach((st, i) => {
+    if (fil.data.example[i]) return;
+    total++;
+    if (st[0] === 2) shelved++;
+  });
+  return { shelved, total };
+}
+
+// ---- The Doctor's Filing System -------------------------------------------------
+
+function initFiling(data) {
+  const items = buildItems(lab.scene, data, { anchorOf: (pid) => avatarOf(pid)?.handAnchor });
+  const cabinets = buildCabinets(lab.scene, data);
+  fil = {
+    data,
+    items,
+    cabinets,
+    state: [],
+    slots: data.cabs.map((c) => new Array(slotCount(c.grid)).fill(-1)),
+    holders: new Map(),
+  };
+  fil.view = new CabinetView({
+    camera,
+    canvas,
+    items,
+    filing: { cabs: data.cabs, slotLocal: cabinets.slotLocal },
+    slotsOf: (c) => fil.slots[c],
+    holding: () => me.holding,
+    send: (m) => net.send(m),
+    onClose: (reason) => leaveCabinet(reason),
+  });
+  data.st.forEach((st, i) => applyItem(i, st, 'snap'));
+  data.cabs.forEach((_, c) => refreshCab(c));
+}
+
+function applyItem(i, st, how, from) {
+  const prev = fil.state[i];
+  if (prev?.[0] === 2 && fil.slots[prev[1]][prev[2]] === i) fil.slots[prev[1]][prev[2]] = -1;
+  if (prev?.[0] === 1 && fil.holders.get(prev[1]) === i) fil.holders.delete(prev[1]);
+  fil.state[i] = st;
+  if (st[0] === 2) fil.slots[st[1]][st[2]] = i;
+  if (st[0] === 1) fil.holders.set(st[1], i);
+  fil.items.setState(i, st, how, from);
+  me.holding = fil.holders.get(me.id) ?? -1;
+}
+
+function refreshCab(c) {
+  const slots = fil.slots[c];
+  fil.cabinets.set(c, slots.filter((i) => i >= 0).length, slots.length);
+}
+
+function nearestCabinet(needFacing) {
+  let best = -1;
+  let bd = CAB_REACH;
+  for (const c of BUILT.cabinets) {
+    const d = Math.hypot(me.x - c.stand.x, me.z - c.stand.z);
+    if (d > bd) continue;
+    if (needFacing) {
+      // Facing it? (the player looks along -sin/-cos of yaw)
+      const dx = c.x - me.x;
+      const dz = c.z - me.z;
+      const l = Math.hypot(dx, dz) || 1;
+      if ((-Math.sin(me.yaw) * dx - Math.cos(me.yaw) * dz) / l < 0.3) continue;
+    }
+    bd = d;
+    best = c.idx;
+  }
+  return best;
+}
+
+function enterCabinet(c) {
+  const cab = BUILT.cabinets[c];
+  me.cab = c;
+  activeView = fil.view;
+  controls.enabled = false;
+  controls.left = controls.right = false;
+  controls.unlockPointer();
+  walkTo = { ...cab.stand };
+  camMode.target = 1;
+  fil.items.setFocus(-1);
+  fil.view.open(c);
+}
+
+function leaveCabinet() {
+  if (me.cab < 0) return;
+  me.cab = -1;
+  walkTo = null;
+  controls.camYaw = me.yaw;
+  camMode.target = 0;
+  controls.enabled = true;
+}
+
+// What F would do right now, standing where you are.
+function fAction(near, nearButton) {
+  if (!fil) return near && stations.steps[near.idx] < 10 ? { kind: 'station', s: near } : nearButton ? { kind: 'button' } : null;
+  if (me.holding >= 0) {
+    const c = nearestCabinet(true);
+    return c >= 0 ? { kind: 'cab', c } : { kind: 'drop' };
+  }
+  const nearStand = near && Math.hypot(me.x - near.stand.x, me.z - near.stand.z) < 1.0 && stations.steps[near.idx] < 10;
+  if (nearStand) return { kind: 'station', s: near };
+  const it = fil.items.nearestLoose(me.x, me.z, me.yaw, TAKE_REACH);
+  if (it >= 0) return { kind: 'take', i: it };
+  if (near && stations.steps[near.idx] < 10) return { kind: 'station', s: near };
+  const c = nearestCabinet(false);
+  if (c >= 0) return { kind: 'cab', c };
+  if (nearButton) return { kind: 'button' };
+  return null;
 }
 
 // Send own pose at NET.sendHz, only when it changed (plus a 1s keepalive).
@@ -267,6 +434,7 @@ function nearestStation() {
 
 function enterStation(st, msg) {
   me.station = st.idx;
+  activeView = ui;
   controls.enabled = false;
   controls.left = controls.right = false;
   controls.unlockPointer();
@@ -306,12 +474,25 @@ try {
 } catch {}
 const cuePos = new THREE.Vector3();
 const CUE_TOP = { decanting: 1.6, patchpanel: 2.0, shards: 1.2 };
-function updateCue(near, nearButton) {
-  if (ui.isOpen || camMode.k > 0.05) return stations.setCue(null);
-  if (near && fSeen < 3 && stations.steps[near.idx] < 10 && !stations.occ[near.idx]) {
-    return stations.setCue(cuePos.set(near.x, CUE_TOP[near.type] ?? 1.5, near.z));
+let takeSeen = 0;
+try {
+  takeSeen = Number(localStorage.getItem('lab.takeSeen')) || 0;
+} catch {}
+function updateCue(act) {
+  fil?.items.setFocus(act?.kind === 'take' && camMode.k < 0.05 ? act.i : -1);
+  if (ui.isOpen || fil?.view.isOpen || camMode.k > 0.05 || !act) return stations.setCue(null);
+  if (act.kind === 'station' && fSeen < 3 && !stations.occ[act.s.idx]) {
+    return stations.setCue(cuePos.set(act.s.x, CUE_TOP[act.s.type] ?? 1.5, act.s.z));
   }
-  if (nearButton) return stations.setCue(cuePos.set(ALARM_BUTTON.x, 1.6, ALARM_BUTTON.z));
+  if (act.kind === 'take' && takeSeen < 3) {
+    const st = fil.state[act.i];
+    return stations.setCue(cuePos.set(st[1], st[2] + 0.55, st[3]));
+  }
+  if (act.kind === 'cab' && me.holding >= 0 && takeSeen < 4) {
+    const cab = BUILT.cabinets[act.c];
+    return stations.setCue(cuePos.set(cab.x, cab.h + 0.6, cab.z));
+  }
+  if (act.kind === 'button') return stations.setCue(cuePos.set(ALARM_BUTTON.x, 1.6, ALARM_BUTTON.z));
   stations.setCue(null);
 }
 
@@ -435,12 +616,12 @@ function updateCamera(dt) {
   const e = k.k * k.k * (3 - 2 * k.k);
   let pos = followPos;
   lookAt.copy(camTarget);
-  const pose = e > 0.001 ? ui.pose() : null;
+  const pose = e > 0.001 ? activeView?.pose() : null;
   if (pose) {
     pos = followPos.clone().lerp(pose.pos, e);
     lookAt.lerp(pose.look, e);
   }
-  const fov = 62 + (40 - 62) * (pose ? e : 0);
+  const fov = 62 + ((pose?.fov ?? 40) - 62) * (pose ? e : 0);
   if (Math.abs(camera.fov - fov) > 0.01) {
     camera.fov = fov;
     camera.updateProjectionMatrix();
@@ -460,7 +641,7 @@ function updateCamera(dt) {
 
 // Derives animation state from how a pose changed this frame. Works the same
 // for the local player and interpolated remote players. `m` keeps a smoothed speed.
-function motionFor(m, prev, pose, dt, working) {
+function motionFor(m, prev, pose, dt, working, carrying = false) {
   const vx = dt > 0 ? (pose.x - prev.x) / dt : 0;
   const vz = dt > 0 ? (pose.z - prev.z) / dt : 0;
   m.speed += (Math.hypot(vx, vz) - m.speed) * Math.min(1, dt * 12);
@@ -473,6 +654,7 @@ function motionFor(m, prev, pose, dt, working) {
     airborne: groundOffset > 0.08,
     groundOffset,
     working,
+    carrying,
   };
 }
 
@@ -506,20 +688,32 @@ function frame() {
     me.avatar.root.position.set(me.x, me.y, me.z);
     me.avatar.root.rotation.y = me.yaw;
     me.motion ??= { speed: 0 };
-    me.avatar.animate(dt, motionFor(me.motion, prev, me, dt, me.station != null && !walkTo), now);
+    me.avatar.animate(dt, motionFor(me.motion, prev, me, dt, me.station != null && !walkTo, me.holding >= 0), now);
 
     const near = me.station == null ? nearestStation() : null;
     const nearButton = Math.hypot(me.x - ALARM_BUTTON.x, me.z - ALARM_BUTTON.z) < ALARM_BUTTON.reach;
-    updateCue(near, nearButton);
+    const act = ui.isOpen || fil?.view.isOpen ? null : fAction(near, nearButton);
+    updateCue(act);
     for (const code of controls.takePressed()) {
       if (ui.isOpen) {
         // Step away: Esc, F, or just start walking.
         if (EXIT_KEYS.has(code)) ui.close('user');
         continue;
       }
-      if (code === 'KeyF') {
-        if (near && stations.steps[near.idx] < 10) net.send({ t: 'event', kind: 'puz.claim', data: { s: near.idx } });
-        else if (!near && nearButton) net.send({ t: 'event', kind: 'alarm.toggle' });
+      if (fil?.view.isOpen) {
+        if (EXIT_KEYS.has(code)) fil.view.close('user');
+        continue;
+      }
+      if (code === 'KeyF' && act) {
+        if (act.kind === 'station') net.send({ t: 'event', kind: 'puz.claim', data: { s: act.s.idx } });
+        else if (act.kind === 'button') net.send({ t: 'event', kind: 'alarm.toggle' });
+        else if (act.kind === 'take') {
+          net.send({ t: 'event', kind: 'fil.take', data: { i: act.i } });
+          try {
+            localStorage.setItem('lab.takeSeen', String(++takeSeen));
+          } catch {}
+        } else if (act.kind === 'drop') net.send({ t: 'event', kind: 'fil.drop' });
+        else if (act.kind === 'cab') enterCabinet(act.c);
       }
       if (code === 'Digit1') net.send({ t: 'event', kind: 'emote', data: { emote: 'wave' } });
       if (code === 'Digit2') net.send({ t: 'event', kind: 'emote', data: { emote: 'cheer' } });
@@ -533,11 +727,16 @@ function frame() {
     r.avatar.root.position.set(s.x, s.y, s.z);
     r.avatar.root.rotation.y = s.yaw;
     r.motion ??= { speed: 0 };
-    r.avatar.animate(dt, motionFor(r.motion, r.last, s, dt, workingAt.has(id)), now);
+    r.avatar.animate(dt, motionFor(r.motion, r.last, s, dt, workingAt.has(id), !!fil?.holders.has(id)), now);
     r.last = { x: s.x, z: s.z };
   }
 
   ui.tick(dt, now);
+  if (fil) {
+    fil.view.tick(dt);
+    fil.items.update(dt);
+    fil.cabinets.update(dt);
+  }
   lab.update(t, dt, camera.position);
   updateCamera(dt);
   stations.update(t, camera.position, -1);
@@ -547,4 +746,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // Handy for debugging from the console.
-window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, renderer, camera, camMode };
+window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, renderer, camera, camMode, get fil() { return fil; }, openCab: (c) => enterCabinet(c) };

@@ -49,16 +49,33 @@ export function clampToRoom(x, z, r = PLAYER_RADIUS) {
   ];
 }
 
+// Colliders are axis-aligned boxes { minX, maxX, minZ, maxZ, h }. A rotated
+// one also carries { cx, cz, hw, hd, cos, sin } (its AABB is still set, as a
+// quick reject). `minY` marks something hanging from the ceiling.
+
+// Closest point of a collider's footprint to (x, z): returns squared distance.
+export function boxDist2(b, x, z) {
+  if (b.cos !== undefined) {
+    const dx = x - b.cx;
+    const dz = z - b.cz;
+    const lx = dx * b.cos - dz * b.sin;
+    const lz = dx * b.sin + dz * b.cos;
+    const ex = lx - Math.max(-b.hw, Math.min(lx, b.hw));
+    const ez = lz - Math.max(-b.hd, Math.min(lz, b.hd));
+    return ex * ex + ez * ez;
+  }
+  const cx = Math.max(b.minX, Math.min(x, b.maxX));
+  const cz = Math.max(b.minZ, Math.min(z, b.maxZ));
+  return (x - cx) * (x - cx) + (z - cz) * (z - cz);
+}
+
 // Returns true if a circle of radius r at (x, z) overlaps a collider, ignoring
 // colliders the player is standing on top of (y >= collider height).
 export function hitsCollider(x, z, y, boxes, r = PLAYER_RADIUS) {
   for (const b of boxes) {
     if (y >= b.h - 0.05) continue;
-    const cx = Math.max(b.minX, Math.min(x, b.maxX));
-    const cz = Math.max(b.minZ, Math.min(z, b.maxZ));
-    const dx = x - cx;
-    const dz = z - cz;
-    if (dx * dx + dz * dz < r * r) return true;
+    if (x < b.minX - r || x > b.maxX + r || z < b.minZ - r || z > b.maxZ + r) continue;
+    if (boxDist2(b, x, z) < r * r) return true;
   }
   return false;
 }
@@ -69,11 +86,8 @@ export function groundHeight(x, z, y, boxes, r = PLAYER_RADIUS) {
   let g = 0;
   for (const b of boxes) {
     if (y < b.h - 0.05) continue;
-    const cx = Math.max(b.minX, Math.min(x, b.maxX));
-    const cz = Math.max(b.minZ, Math.min(z, b.maxZ));
-    const dx = x - cx;
-    const dz = z - cz;
-    if (dx * dx + dz * dz < r * r * 0.5) g = Math.max(g, b.h);
+    if (x < b.minX - r || x > b.maxX + r || z < b.minZ - r || z > b.maxZ + r) continue;
+    if (boxDist2(b, x, z) < r * r * 0.5) g = Math.max(g, b.h);
   }
   return g;
 }
