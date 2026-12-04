@@ -11,10 +11,15 @@
 //     can always tell which lamp a trace ends on;
 //   - each switch drives 2 or 3 other lamps (no duplicates), at most one of
 //     them an orthogonal neighbour, so it never reads as the normal pattern;
-//   - every lamp is driven by 1 to 4 other switches (balanced fan-in);
+//   - three "feeder" lamps are driven by their own switch only, every other
+//     lamp by 1 to 4 other switches. A dark feeder lamp is a forced first move
+//     (nothing else can light it), and the wiring is picked from a dozen
+//     candidates for the longest chain of such forced deductions after that;
 //   - the toggle matrix is full rank over GF(2), so there is exactly one set of
-//     presses that fixes the box, and the scramble is 5-6 presses deep;
-//   - the wiring is always drawn on the back panel (it is part of the puzzle).
+//     presses that fixes the box, and the scramble is 5-6 presses deep with at
+//     least two of the feeders dark;
+//   - the wiring is drawn on the board: hover a switch for where it goes, hover
+//     a lamp for what feeds it, and switches that are up keep their traces lit.
 //
 // Scrambles always press switches starting from all-lit, so every box is
 // solvable. The 4x4 and 5x5 neighbour matrices are singular over GF(2)
@@ -24,7 +29,7 @@
 import { rng } from '../rng.js';
 
 // Bumped when the generator changes: unsolved saved boxes are dealt again.
-export const GEN = 1;
+export const GEN = 2;
 
 export const TIERS = {
   small: { n: 3, par: [3, 4], label: '3x3' },
@@ -125,10 +130,44 @@ export function minSolution(masks, dark, an = analyse(masks)) {
   return best;
 }
 
+// Lamps that only their own switch drives.
+export function feeders(links) {
+  const fed = new Set(links.flat());
+  return links.map((_, j) => j).filter((j) => !fed.has(j));
+}
+
+// How many switches can be settled by pure forced moves: repeatedly find a
+// lamp with exactly one driver that is not settled yet, and settle it.
+export function forcedChain(links) {
+  const T = links.length;
+  const drv = links.map((_, j) => [j]);
+  links.forEach((l, i) => l.forEach((j) => drv[j].push(i)));
+  const done = new Set();
+  for (let again = true; again; ) {
+    again = false;
+    for (let j = 0; j < T; j++) {
+      const open = drv[j].filter((i) => !done.has(i));
+      if (open.length === 1) {
+        done.add(open[0]);
+        again = true;
+      }
+    }
+  }
+  return done.size;
+}
+
+const FEEDERS = 3;
+const CANDIDATES = 12;
+
 // Chaotic wiring for an n x n box: see the header for the rules.
 export function chaoticLinks(n, r) {
   const T = n * n;
-  for (let attempt = 0; attempt < 500; attempt++) {
+  const plain = neighbourLinks(n);
+  let best = null;
+  let bestChain = -1;
+  let found = 0;
+  for (let attempt = 0; attempt < 4000 && found < CANDIDATES; attempt++) {
+    const feed = new Set(r.shuffle([...Array(T).keys()]).slice(0, FEEDERS));
     const indeg = new Array(T).fill(0);
     const links = new Array(T);
     let ok = true;
@@ -137,7 +176,7 @@ export function chaoticLinks(n, r) {
       const y = Math.floor(i / n);
       const want = r() < 0.4 ? 3 : 2;
       const cand = ODD.map(([dx, dy]) => [x + dx, y + dy, Math.abs(dx) + Math.abs(dy) === 1])
-        .filter(([a, b]) => a >= 0 && b >= 0 && a < n && b < n)
+        .filter(([a, b]) => a >= 0 && b >= 0 && a < n && b < n && !feed.has(b * n + a))
         .map(([a, b, orth]) => ({ j: b * n + a, orth, key: indeg[b * n + a] + r() * 1.2 + (orth ? 0.8 : 0) }))
         .sort((a, b) => a.key - b.key);
       const pick = [];
@@ -155,15 +194,19 @@ export function chaoticLinks(n, r) {
       for (const j of pick) indeg[j]++;
       links[i] = pick.sort((a, b) => a - b);
     }
-    if (!ok || indeg.some((d) => d < 1 || d > 4)) continue;
-    const masks = masksOf(links);
-    if (analyse(masks).rank !== T) continue;
+    if (!ok || indeg.some((d, j) => (feed.has(j) ? d !== 0 : d < 1 || d > 4))) continue;
+    if (analyse(masksOf(links)).rank !== T) continue;
     // Not secretly the plain neighbour pattern.
-    const plain = neighbourLinks(n);
     if (links.every((l, i) => l.join() === plain[i].join())) continue;
-    return links;
+    found++;
+    const chain = forcedChain(links);
+    if (chain > bestChain) {
+      best = links;
+      bestChain = chain;
+    }
   }
-  throw new Error('fusebox: no fair chaotic wiring found');
+  if (!best) throw new Error('fusebox: no fair chaotic wiring found');
+  return best;
 }
 
 function bitsToArray(m, T) {
@@ -179,6 +222,9 @@ export function generate(seed, tier) {
   const masks = masksOf(links);
   const an = analyse(masks);
   const [lo, hi] = cfg.par;
+  // Chaotic boxes: at least two feeder lamps start dark, so there is a forced
+  // first move to find (the solution is unique, so a dark feeder must be pressed).
+  const feedMask = cfg.chaotic ? feeders(links).reduce((m, j) => m | (1 << j), 0) : 0;
   let dark = 0;
   let par = 0;
   let fallback = null;
@@ -196,6 +242,7 @@ export function generate(seed, tier) {
     if (darkN < Math.min(4, T - 2)) continue;
     fallback ??= { d, best };
     if (best < lo || best > hi) continue;
+    if (feedMask && popcount(d & feedMask) < 2) continue;
     dark = d;
     par = best;
     break;
@@ -234,12 +281,14 @@ export function litCount(state) {
   return state.lit.reduce((a, b) => a + b, 0);
 }
 
-// Coarse progress is the share of lamps lit, once someone has worked the box
-// (an untouched box shows nothing, like every other station).
+// Coarse progress says only "untouched", "someone is on it" and "fixed". The
+// share of lamps lit would be misleading: one press can light most of a
+// board, and the count goes down and up again on the way to the solution.
+export const TOUCHED = 0.2;
 export function progress(state) {
   if (state.solved) return 1;
   if (!state.moves && !state.restarts) return 0;
-  return Math.min(0.95, litCount(state) / state.lit.length);
+  return TOUCHED;
 }
 
 // Dev helper: press a share of the lightest solution.

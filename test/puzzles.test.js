@@ -4,7 +4,7 @@ import { PUZZLES } from '../shared/puzzles/index.js';
 import decanting, { canPourView } from '../shared/puzzles/decanting.js';
 import patchpanel, { crossings, collinearity, cableClearance } from '../shared/puzzles/patchpanel.js';
 import shards, { TARGET } from '../shared/puzzles/shards.js';
-import fusebox, { analyse, masksOf, minSolution, popcount } from '../shared/puzzles/fusebox.js';
+import fusebox, { analyse, masksOf, minSolution, popcount, feeders, forcedChain } from '../shared/puzzles/fusebox.js';
 
 const SEEDS = Array.from({ length: 12 }, (_, i) => 1000 + i * 7919);
 
@@ -190,7 +190,7 @@ test('fusebox: scrambles are solvable, never start solved, and par fits the tier
   }
 });
 
-test('fusebox: chaotic wiring is fair (king/knight links, 2-3 out, 1-4 in, one unique solution)', () => {
+test('fusebox: chaotic wiring is fair (king/knight links, 2-3 out, 3 feeders, 1-4 in, forced first moves, one unique solution)', () => {
   for (let seed = 1; seed <= 60; seed++) {
     const s = fusebox.generate(seed * 7907, 'chaotic');
     const n = s.n;
@@ -209,7 +209,22 @@ test('fusebox: chaotic wiring is fair (king/knight links, 2-3 out, 1-4 in, one u
       }
       assert.ok(orth <= 1);
     });
-    assert.ok(indeg.every((d) => d >= 1 && d <= 4), `seed ${seed}: fan-in ${indeg}`);
+    const feed = feeders(s.links);
+    assert.equal(feed.length, 3, `seed ${seed}: feeders ${feed}`);
+    assert.ok(indeg.every((d, j) => (feed.includes(j) ? d === 0 : d >= 1 && d <= 4)), `seed ${seed}: fan-in ${indeg}`);
     assert.equal(analyse(masksOf(s.links)).rank, n * n);
+    assert.ok(forcedChain(s.links) >= 3);
+    // At least two feeders start dark: a forced first move to find.
+    assert.ok(feed.filter((j) => !s.lit[j]).length >= 2, `seed ${seed}: dark feeders`);
   }
+});
+
+test('fusebox: progress is untouched / touched / fixed, never a misleading share', () => {
+  const s = fusebox.generate(5, 'large');
+  assert.equal(fusebox.progress(s), 0);
+  fusebox.apply(s, { op: 'press', i: 0 });
+  const p1 = fusebox.progress(s);
+  fusebox.apply(s, { op: 'press', i: 12 });
+  assert.equal(fusebox.progress(s), p1);
+  assert.ok(p1 > 0 && p1 < 0.3);
 });

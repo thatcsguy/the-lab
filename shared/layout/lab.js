@@ -21,7 +21,7 @@ export const LAYOUT = {
     { id: 'pat', name: 'Patch Panels', puzzle: 'patchpanel', color: '#ff9f43', count: 100, tiers: { easy: 35, medium: 40, hard: 25 } },
     { id: 'shd', name: 'Shard Tables', puzzle: 'shards', color: '#b388ff', count: 100, tiers: { easy: 35, medium: 30, hard: 35 } },
     // Fuse boxes hang on the walls (mount: 'wall'), not on furniture: see `fuseBoxes`.
-    { id: 'fus', name: 'Fuse Boxes', puzzle: 'fusebox', color: '#ffb84d', count: 44, mount: 'wall', tiers: { small: 14, medium: 16, large: 10, chaotic: 4 } },
+    { id: 'fus', name: 'Fuse Boxes', puzzle: 'fusebox', color: '#ffb84d', count: 44, mount: 'wall', tiers: { small: 18, medium: 16, large: 6, chaotic: 4 } },
     { id: 'fil', name: 'Filing', color: '#e8c15a' },
     { id: 'lib', name: 'Library', color: '#e0915a' },
   ],
