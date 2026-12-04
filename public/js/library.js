@@ -4,7 +4,7 @@
 // Each shelf row has a little lamp that lights when its series is complete;
 // a finished bookcase loses its cobwebs and its plaque shines.
 import * as THREE from 'three';
-import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
+import { Kit, toonVC, outlineMaterial, gradientMap, softGradientMap } from './geom.js';
 import { BUILT, LAYOUT } from '/shared/lab-layout.js';
 import { CASE_DIMS, CROWN, innerOf, rowY, rowPitch, bookendX, SHELF_T } from '/shared/library/shelf.js';
 const CROWN_H = (kind) => CROWN[kind];
@@ -161,7 +161,6 @@ export function buildLibrary(scene) {
   let finaleOn = false;
   // A warm light over the shelf wall that comes up when the library is done.
   const fill = new THREE.PointLight('#ffcf8a', 0, 16, 1.2);
-  fill.visible = false;
   scene.add(fill);
   const LIB = LAYOUT.library;
   const rect = LIB.rect;
@@ -248,7 +247,7 @@ export function buildLibrary(scene) {
     const pw = Math.min(0.92, D.w - 0.14);
     const ph = Math.min(pw * 0.3, CROWN_H(cab.kind) - 0.05);
     // Transparent round the rounded brass corners; a touch dimmer than the books.
-    const plaqueMat = new THREE.MeshToonMaterial({ gradientMap, color: '#c4c0b8', alphaTest: 0.5, map: canvasTex(520, 156, (g, W, H) => paintPlaque(g, cab.field, W, H)) });
+    const plaqueMat = new THREE.MeshToonMaterial({ gradientMap: softGradientMap, color: '#7c7972', alphaTest: 0.5, map: canvasTex(520, 156, (g, W, H) => paintPlaque(g, cab.field, W, H)) });
     const plaque = new THREE.Mesh(plaqueGeo, plaqueMat);
     plaque.scale.set(pw, ph, 1);
     plaque.position.set(0, (D.h + innerOf(cab.kind).y1) / 2 - 0.01, D.d / 2 + 0.006).applyMatrix4(M);
@@ -410,8 +409,14 @@ export function buildLibrary(scene) {
         }
         scene.add(m);
         // The lintel the sign hangs from.
-        if (w.x === undefined) kit.box(w.doorWidth, 0.3, LAYOUT.wallThickness, '#c9d4ce', { x: door, y: LAYOUT.wallHeight - 0.3, z: w.z });
-        else kit.box(LAYOUT.wallThickness, 0.3, w.doorWidth, '#c9d4ce', { x: w.x, y: LAYOUT.wallHeight - 0.3, z: door });
+        // Dark stone, capped like the walls either side of it.
+        if (w.x === undefined) {
+          kit.box(w.doorWidth, 0.3, LAYOUT.wallThickness, '#3e3e42', { x: door, y: LAYOUT.wallHeight - 0.3, z: w.z });
+          kit.box(w.doorWidth, 0.14, LAYOUT.wallThickness + 0.12, '#2a2a2d', { x: door, y: LAYOUT.wallHeight, z: w.z });
+        } else {
+          kit.box(LAYOUT.wallThickness, 0.3, w.doorWidth, '#3e3e42', { x: w.x, y: LAYOUT.wallHeight - 0.3, z: door });
+          kit.box(LAYOUT.wallThickness + 0.12, 0.14, w.doorWidth, '#2a2a2d', { x: w.x, y: LAYOUT.wallHeight, z: door });
+        }
       }
     }
   }
@@ -452,7 +457,7 @@ export function buildLibrary(scene) {
     },
     update(dt) {
       fill.intensity += ((finaleOn ? 2.2 : 0) - fill.intensity) * Math.min(1, dt * 0.8);
-      fill.visible = fill.intensity > 0.01;
+      // (Never toggle a light's visibility: that recompiles every lit shader.)
       for (const o of out) {
         let boost = 0;
         if (o.pulse !== undefined && o.pulse < 1.4) {

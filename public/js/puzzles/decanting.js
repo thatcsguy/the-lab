@@ -42,14 +42,24 @@ export default {
     const slotX = (i) => decantSlotX(n, i);
     const tweens = new Tweens();
     const glass = glassMaterial();
-    const rimMat = toon('#dff6ff');
-    const shine = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false });
+    const rimMat = toon('#6f7c74'); // dull green-grey glass
+    const shine = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false });
 
     group.add(solid(decantRackKit(n).build()));
 
     // Shared geometries for this rack.
     const G = decantVialGeos();
     const { tube: tubeGeo, bowl: bowlGeo, rim: rimGeo, shine: shineGeo, layer: layerGeo, disc: discGeo, cap: capGeo, cork: corkGeo } = G;
+    // Each layer a touch darker at its foot (and the rounded end darker
+    // still), so it reads as liquid, not paint.
+    const footShade = (geo, y0, y1, lo) => {
+      const pos = geo.attributes.position;
+      const c = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) c.fill(lo + (1 - lo) * clamp01((pos.getY(i) - y0) / (y1 - y0)), i * 3, i * 3 + 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    };
+    footShade(layerGeo, 0, LAYER_H, 0.85);
+    footShade(capGeo, -R_LIQ, 0, 0.72);
 
     const vials = [];
     for (let i = 0; i < n; i++) {
@@ -62,7 +72,7 @@ export default {
       for (let k = 0; k < cap; k++) {
         const lg = new THREE.Group();
         lg.position.y = -TUBE + k * LAYER_H;
-        const mat = new THREE.MeshBasicMaterial({ color: MURK.clone() });
+        const mat = new THREE.MeshBasicMaterial({ color: MURK.clone(), vertexColors: true });
         const discMat = new THREE.MeshBasicMaterial({ color: MURK.clone() });
         const body = new THREE.Mesh(layerGeo, mat);
         const disc = new THREE.Mesh(discGeo, discMat);
@@ -71,7 +81,7 @@ export default {
         liq.add(lg);
         layers.push({ g: lg, mat, discMat, disc, want: MURK.clone(), shown: false, lastC: null, reveal: null });
       }
-      const bottom = new THREE.Mesh(capGeo, new THREE.MeshBasicMaterial({ color: MURK.clone() }));
+      const bottom = new THREE.Mesh(capGeo, new THREE.MeshBasicMaterial({ color: MURK.clone(), vertexColors: true }));
       bottom.position.y = -TUBE;
       liq.add(bottom);
       const tube = new THREE.Mesh(tubeGeo, glass);

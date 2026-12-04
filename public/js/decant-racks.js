@@ -51,8 +51,8 @@ export function buildDecantRacks(scene) {
   };
   const glassGeo = mergeTwo(G.tube, G.bowl);
   const glass = mk(glassGeo, glassMaterial(), nv, { order: 2 });
-  const shine = mk(G.shine, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false }), nv, { order: 3 });
-  const rims = mk(G.rim, toon('#dff6ff'), nv, { ink: true });
+  const shine = mk(G.shine, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false }), nv, { order: 3 });
+  const rims = mk(G.rim, toon('#6f7c74'), nv, { ink: true });
   const liquid = mk(liquidGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), nv, { colors: true });
   const corks = mk(G.cork, toon('#c79a64'), nv, { ink: true });
   // The lever's bare arm and its unlit lamp (plate and knob are in the prop).

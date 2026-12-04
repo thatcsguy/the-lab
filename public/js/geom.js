@@ -128,12 +128,23 @@ export const gradientMap = (() => {
 
 export const toonVC = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap });
 
+// A soft ramp for curved or close-up surfaces, where the hard three steps
+// would cut a lamp's falloff into a bright disc with a rim.
+export const softGradientMap = (() => {
+  const data = new Uint8Array([70, 70, 70, 255, 120, 120, 120, 255, 175, 175, 175, 255, 215, 215, 215, 255, 240, 240, 240, 255]);
+  const tex = new THREE.DataTexture(data, 5, 1, THREE.RGBAFormat);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+})();
+
 // A brightness floor for small things you have to find in a dark room. Each
 // instance carries aLift (0..1): its lit colour never drops below
 // albedo x LIFT x aLift, so a loose book or bottle still reads in shadow, and
 // one with aLift 0 (on a shelf, in a close-up) is lit exactly as before.
 export const LIFT = 0.62;
-export function addLift(sh) {
+export function addLift(sh, LIFT = 0.62) {
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float aLift;\nvarying float vLift;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLift = aLift;');
@@ -141,8 +152,8 @@ export function addLift(sh) {
     .replace('#include <common>', '#include <common>\nvarying float vLift;')
     .replace('#include <opaque_fragment>', `outgoingLight = max(outgoingLight, diffuseColor.rgb * ${LIFT.toFixed(3)} * vLift);\n#include <opaque_fragment>`);
 }
-export function liftMaterial(m) {
-  m.onBeforeCompile = addLift;
+export function liftMaterial(m, k = LIFT) {
+  m.onBeforeCompile = (sh) => addLift(sh, k);
   return m;
 }
 
@@ -155,5 +166,41 @@ export function outlineMaterial(width = 0.014, color = 0x16131c) {
       `vec3 transformed = position + normal * ${width.toFixed(4)};`,
     );
   };
+  return m;
+}
+
+// A soft additive beam (moonlight shafts, lamp cones) for an open cylinder or
+// cone whose uv.y runs 1 at the top to 0 at the bottom: bright at the top,
+// nothing left by the bottom, and fading toward its own silhouette, so it never
+// shows a hard edge or a flat side. `opacity` and `color` work as on a basic material.
+export function beamMaterial({ color = 0xffffff, opacity = 0.05, edge = 1.6, fall = 1.4 } = {}) {
+  const uniforms = { uColor: { value: new THREE.Color(color) }, uOpacity: { value: opacity }, uEdge: { value: edge }, uFall: { value: fall } };
+  const m = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: `
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor; uniform float uOpacity; uniform float uEdge; uniform float uFall;
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      void main() {
+        float e = pow(abs(dot(normalize(vN), normalize(vV))), uEdge);
+        float f = pow(clamp(vUv.y, 0.0, 1.0), uFall) * smoothstep(0.0, 0.25, vUv.y);
+        gl_FragColor = vec4(uColor, uOpacity * e * f);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  Object.defineProperty(m, 'opacity', { get: () => uniforms.uOpacity.value, set: (v) => { uniforms.uOpacity.value = v; }, configurable: true });
+  m.color = uniforms.uColor.value;
   return m;
 }

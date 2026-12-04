@@ -53,9 +53,11 @@ const glowTexture = () =>
 const cleanTexture = () =>
   canvasTexture(128, (g) => {
     const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grd.addColorStop(0, 'rgba(255,255,255,0.85)');
-    grd.addColorStop(0.55, 'rgba(255,255,255,0.6)');
-    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    // No rim: smooth all the way to zero.
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20;
+      grd.addColorStop(t, `rgba(255,255,255,${(0.85 * (1 - t * t) ** 2).toFixed(4)})`);
+    }
     g.fillStyle = grd;
     g.fillRect(0, 0, 128, 128);
     // Broom strokes.

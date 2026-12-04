@@ -21,12 +21,14 @@ import { ease, solid, toon, Tweens } from './kit3d.js';
 const OFF = new THREE.Color(FUSE_COL.smoke);
 const LIT = new THREE.Color(FUSE_COL.lit);
 const HOT = new THREE.Color('#fff6dc');
-const GOOD = new THREE.Color('#8dff8a');
-const CHROME = new THREE.Color('#b7c1c9');
+const GOOD = new THREE.Color('#ffe9b0'); // white-gold bezels once it is fixed
+const CHROME = new THREE.Color(FUSE_COL.bezel); // (brass, now)
 const GOLD = new THREE.Color('#ffd23f');
-const FEED = new THREE.Color('#5fd8ff'); // incoming traces (lamp hover)
+const FEED = new THREE.Color('#c4b4ff'); // pale arc-violet: the spark feeding a hovered lamp, and its switches
 const TRACE_DIM = new THREE.Color('#9a6234');
-const TRACE_HOT = new THREE.Color('#ffcf73');
+const TRACE_HOT = new THREE.Color('#ffe0a0'); // copper heated to white-gold
+const TRACE_FEED = new THREE.Color('#e0a060'); // incoming traces: copper, warm but not white
+const TIP_UP = new THREE.Color(FUSE_COL.tipUp);
 const FLAG_OFF = new THREE.Color(FUSE_COL.flagOff);
 const FLAG_ON = new THREE.Color(FUSE_COL.flagOn);
 const TIP = new THREE.Color(FUSE_COL.tip);
@@ -170,7 +172,9 @@ export default {
       for (let i = 0; i < T; i++) {
         const C = G.cell(i);
         const P = G.plate(i);
+        const L = G.lamp(i);
         k.box(G.module.w, G.module.h, 0.006, FUSE_COL.module, { x: C.x, y: C.y, z: Z + 0.003, center: true });
+        k.cyl(p * 0.26, p * 0.26, 0.001, FUSE_COL.soot, { x: L.x, y: L.y + p * 0.03, z: Z + 0.0068, rx: Math.PI / 2, center: true, sz: 1.25 }, 14);
         k.box(P.w, P.h, 0.006, FUSE_COL.plate, { x: P.x, y: P.y, z: Z + 0.009, center: true });
       }
       group.add(solid(k.build()));
@@ -247,7 +251,7 @@ export default {
     const collarGeo = new THREE.CylinderGeometry(p * 0.1, p * 0.11, 0.018, 14).rotateX(Math.PI / 2);
     const leverGeo = new THREE.CylinderGeometry(p * 0.045, p * 0.06, p * 0.2, 10).translate(0, p * 0.1, 0);
     const tipGeo = new THREE.SphereGeometry(p * 0.075, 12, 8);
-    const collarMat = toon('#d5dde2');
+    const collarMat = toon('#4a4440');
     const leverMat = toon(FUSE_COL.lever);
     const switches = [];
     for (let i = 0; i < T; i++) {
@@ -273,7 +277,7 @@ export default {
 
     // ---- Sparks: beads of light that run along a trace.
     const beadMat = new THREE.SpriteMaterial({ map: glowTex, color: '#fff0b8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const feedBeadMat = new THREE.SpriteMaterial({ map: glowTex, color: '#bff0ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const feedBeadMat = new THREE.SpriteMaterial({ map: glowTex, color: '#c9b8ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     const beads = [];
     const beadPool = [];
     function bead(t, t0, dur, size, kind = null) {
@@ -388,7 +392,10 @@ export default {
       switches.forEach((S, i) => {
         const up = (DOWN - S.pivot.rotation.x) / (DOWN - UP); // 0 down .. 1 up, follows the lever
         S.flagMat.color.copy(FLAG_OFF).lerp(FLAG_ON, Math.max(0, Math.min(1, up)));
-        S.tipMat.color.copy(i === outHover ? GOLD : feeders.has(i) ? FEED : TIP);
+        // Brass knob down, bone once thrown; gold on the hovered switch, violet on its feeders.
+        if (i === outHover) S.tipMat.color.copy(GOLD);
+        else if (feeders.has(i)) S.tipMat.color.copy(FEED);
+        else S.tipMat.color.copy(TIP).lerp(TIP_UP, Math.max(0, Math.min(1, up)));
       });
       // Traces: the hovered switch's (warm) or the hovered lamp's feeds (blue);
       // a chaotic board keeps the traces of raised switches faintly lit.
@@ -409,7 +416,7 @@ export default {
             m.renderOrder = out || inn ? 2 : 1;
           }
           t.mat.opacity = t.op;
-          if (inn && !out) t.mat.color.copy(FEED);
+          if (inn && !out) t.mat.color.copy(TRACE_FEED);
           else t.mat.color.copy(TRACE_DIM).lerp(TRACE_HOT, out || t.flash > 0 ? 1 : held ? 0.45 : 0);
         }
       }
