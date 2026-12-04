@@ -165,6 +165,12 @@ export function generateMess(L) {
     const M = LM.monster;
     for (const p of MONSTER_PARTS) addFurn({ ...p, id: `monster-${p.id}`, x: M.x + p.x, z: M.z + p.z, render: false });
     grid.mark(resv, M.pad);
+    // A clear sightline about 3 m wide from the break room's open west side
+    // to the slab, so you see him the moment you step out.
+    const a = { x: hub.minX + 1.5, z: (hub.minZ + 20) / 2 };
+    const b = { x: M.pad.x - M.pad.w / 2 + 1, z: M.pad.z + M.pad.d / 2 - 1 };
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 1.2);
+    for (let i = 0; i <= n; i++) grid.mark(resv, { x: a.x + ((b.x - a.x) * i) / n, z: a.z + ((b.z - a.z) * i) / n, w: 2.6, d: 2.6 });
   }
 
   // ---- 1b. The Reading Room ------------------------------------------------

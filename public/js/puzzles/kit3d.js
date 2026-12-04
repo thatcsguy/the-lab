@@ -85,7 +85,7 @@ export function glassMaterial() {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    uniforms: { clear: { value: new THREE.Color('#d8f3ff') }, ink: { value: new THREE.Color('#10141a') } },
+    uniforms: { clear: { value: new THREE.Color('#9aaaa2') }, ink: { value: new THREE.Color('#10141a') } },
     vertexShader: `
       varying vec3 vNormal;
       varying vec3 vViewDir;

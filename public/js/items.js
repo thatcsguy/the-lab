@@ -20,6 +20,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 export const LOOSE_MUL = 1.8;
+const WAX_DARK = new THREE.Color('#1e1612');
 
 // Per shape: body radius (for lying down), neck base/top heights, label spot.
 export const SHAPE = [
@@ -29,7 +30,7 @@ export const SHAPE = [
   { r: 0.05, neck0: 0.225, neck1: 0.275, label: [0, 0.14, 0.043], spread: 0.62 }, // tall tube
 ];
 const NECK_X = [[0], [-0.034, 0.034], [-0.048, 0, 0.048]];
-const NECK_TILT = [[0], [0.22, -0.22], [0.36, 0, -0.36]];
+const NECK_TILT = [[0], [0.08, -0.08], [0.13, 0, -0.13]]; // near upright: count and order still read
 
 function neckTops(shape, necks) {
   const S = SHAPE[shape];
@@ -67,13 +68,14 @@ function glassKit(shape, necks) {
 
 function stopperKit(shape, necks) {
   const k = new Kit({ grade: false }); // white, tinted per instance
-  // A cork, dipped in sealing wax of the stopper's colour: a flat seal on top,
-  // a drip round the neck (no bulbs: the colour and the count carry it).
+  // A short cork, dipped in sealing wax of the stopper's colour: a low seal
+  // on top, a drip round the neck (the colour and the count carry it).
   for (const [x, y, t] of neckTops(shape, necks)) {
     const up = (d) => ({ x: x - Math.sin(t) * d, y: y + Math.cos(t) * d, rz: t });
-    k.cyl(0.024, 0.02, 0.03, '#a89a86', { ...up(-0.012) }, 10);
-    k.cyl(0.03, 0.028, 0.016, '#ffffff', { ...up(0.016) }, 12);
-    k.torus(0.022, 0.007, '#d8d0c4', { ...up(-0.004), rx: Math.PI / 2, order: 'ZYX' }, Math.PI * 2, 12);
+    k.cyl(0.022, 0.019, 0.018, '#6e6256', { ...up(-0.008) }, 10);
+    k.cyl(0.025, 0.024, 0.012, '#ffffff', { ...up(0.008) }, 12);
+    k.sphere(0.012, '#e0d8cc', { ...up(0.021), sy: 0.35 }, 10, 6);
+    k.torus(0.021, 0.006, '#d0c8bc', { ...up(-0.004), rx: Math.PI / 2, order: 'ZYX' }, Math.PI * 2, 12);
   }
   return k;
 }
@@ -149,7 +151,8 @@ export function buildItems(scene, filing, { anchorOf }) {
   const col = new THREE.Color();
   attrs.forEach((a, i) => {
     const c = combos.get(`${a[A.shape]}-${a[A.necks]}`);
-    c.stop.setColorAt(i, col.set(COLORS[a[A.stopper]]));
+    // Sealing wax: the stopper's colour, dulled and darkened (still six apart).
+    c.stop.setColorAt(i, col.set(COLORS[a[A.stopper]]).lerp(WAX_DARK, 0.3));
     liquids[a[A.shape]].setColorAt(i, col.set(COLORS[a[A.liquid]]));
   });
   // Fill the unused colour slots so every instanceColor buffer exists.

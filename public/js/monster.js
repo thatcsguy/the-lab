@@ -8,7 +8,7 @@
 // (head to the west), y up, z across (+z is the south side, where the right
 // arm hangs off the edge).
 import * as THREE from 'three';
-import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
+import { Kit, toonVC, outlineMaterial, gradientMap, beamMaterial } from './geom.js';
 import { LAYOUT, ROOM } from '/shared/lab-layout.js';
 import { MONSTER_PARTS } from '/shared/layout/mess.js';
 import { rng } from '/shared/rng.js';
@@ -349,8 +349,10 @@ export function buildMonster(scene, { coneTexture, poolTexture }) {
     root.add(rim);
     // The charge: a slightly see-through glowing column with a brighter meniscus.
     const colMat = new THREE.MeshBasicMaterial({ color: hot, transparent: true, opacity: 0.55, depthWrite: false });
-    const column = new THREE.Mesh(new THREE.CylinderGeometry(JAR.r * 0.8, JAR.r * 0.8, 1, 18).translate(0, 0.5, 0), colMat);
-    column.position.set(x, JAR.y + 0.15, R.z);
+    // It fills the jar wall to wall and rises out of the tin foil at the foot,
+    // so it reads as liquid standing in the jar, not a floating puck.
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(JAR.r * 0.95, JAR.r * 0.95, 1, 18).translate(0, 0.5, 0), colMat);
+    column.position.set(x, JAR.y + 0.02, R.z);
     column.scale.y = 0.001;
     column.visible = false;
     column.renderOrder = 2;
@@ -360,7 +362,7 @@ export function buildMonster(scene, { coneTexture, poolTexture }) {
     core.renderOrder = 3;
     column.add(core);
     const menMat = new THREE.MeshBasicMaterial({ color: hot.clone().lerp(new THREE.Color(0xffffff), 0.45), transparent: true, opacity: 0.9, depthWrite: false });
-    const meniscus = new THREE.Mesh(new THREE.CircleGeometry(JAR.r * 0.8, 18).rotateX(-Math.PI / 2), menMat);
+    const meniscus = new THREE.Mesh(new THREE.CircleGeometry(JAR.r * 0.95, 18).rotateX(-Math.PI / 2), menMat);
     meniscus.position.set(x, JAR.y + 0.15, R.z);
     meniscus.visible = false;
     meniscus.renderOrder = 2;
@@ -406,10 +408,12 @@ export function buildMonster(scene, { coneTexture, poolTexture }) {
     root.add(glass);
     overhead.push(glass);
     // Moonlight falling through it onto the slab.
-    const H = SKY.y - 0.05;
+    // A soft round column that has faded out by 2.2 m, so it never cuts through
+    // the body: the floor pools and the point light carry it down to the slab.
+    const H = SKY.y - 2.2;
     const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.35, 2.3, H, 4, 1, true).rotateY(Math.PI / 4).scale(1, 1, 0.72).translate(0, -H / 2, 0),
-      new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0x8fa8d8, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      new THREE.CylinderGeometry(1.3, 1.85, H, 32, 1, true).scale(1, 1, 0.72).translate(0, -H / 2, 0),
+      beamMaterial({ color: 0x8fa8d8, opacity: 0.16, edge: 1.4, fall: 0.9 }),
     );
     shaft.position.set(SKY.x, SKY.y - 0.02, SKY.z);
     shaft.renderOrder = 2;
@@ -433,8 +437,11 @@ export function buildMonster(scene, { coneTexture, poolTexture }) {
   {
     const k = new Kit({ grade: false });
     const [bn, bs] = BOLTS;
-    k.tube([[bn.x, bn.y, bn.z], [bn.x - 0.1, bn.y + 0.3, bn.z - 0.25], [bn.x - 0.2, 3.0, -1.15], [RING.x - 0.6, RING.y - 0.06, -1.35]], 0.024, RUBBER, {}, 24);
-    k.tube([[bs.x, bs.y, bs.z], [bs.x - 0.15, bs.y - 0.05, bs.z + 0.3], [bs.x - 0.9, bs.y + 0.1, bs.z + 0.3], [bs.x - 1.1, 2.9, 0.4], [RING.x - 1.45, RING.y - 0.06, 0.2]], 0.024, RUBBER, {}, 28);
+    // Each leaves its bolt sideways and back toward the feet, dips over the slab
+    // edge and climbs to the ring well clear of the head (no loop round the neck).
+    for (const [b, s] of [[bn, -1], [bs, 1]]) {
+      k.tube([[b.x, b.y, b.z], [b.x + 0.12, b.y - 0.02, b.z + s * 0.2], [b.x + 0.45, b.y - 0.12, s * 1.02], [b.x + 0.75, 2.1, s * 1.25], [RING.x + 0.25, 3.4, s * 1.35], [RING.x + 0.15, RING.y - 0.06, s * 1.45]], 0.024, RUBBER, {}, 32);
+    }
     addKit(k, leads);
   }
   // Pools of cold light on the floor and the dais round the slab.
@@ -655,7 +662,7 @@ export function buildMonster(scene, { coneTexture, poolTexture }) {
         const L = j.lvl;
         const top = JAR.y + 0.15 + L * (JAR.h - 0.2);
         j.column.visible = j.meniscus.visible = L > 0.004;
-        j.column.scale.y = Math.max(0.001, L * (JAR.h - 0.2));
+        j.column.scale.y = Math.max(0.001, top - (JAR.y + 0.02));
         j.meniscus.position.y = top + 0.002;
         const fl = 0.82 + 0.1 * Math.sin(t * 5.1 + j.ph) + 0.08 * Math.sin(t * 11.7 + j.ph * 2);
         j.colMat.color.copy(j.hot).multiplyScalar(0.75 + 0.3 * fl);
@@ -712,6 +719,17 @@ export function buildMonster(scene, { coneTexture, poolTexture }) {
         spark(V(p.x + Math.cos(a) * 0.6, p.y + 0.1, p.z + Math.sin(a) * 0.6), 5, 1.1);
       }
       const crackle = st.mode === 'alive' && Math.random() < 0.08;
+      // Even uncharged, the machine is never quite dead: a faint cold glow on
+      // the toroids, and now and then a blue flicker and a spark, so it draws
+      // the eye from across the hall.
+      st.flick = Math.max(0, (st.flick ?? 0) - dt);
+      if (st.mode !== 'strike' && st.flick <= 0 && Math.random() < dt * 0.7) {
+        st.flick = 0.12 + Math.random() * 0.25;
+        const p = toroids[Math.random() < 0.5 ? 0 : 1];
+        const a = Math.random() * Math.PI * 2;
+        spark(V(p.x + Math.cos(a) * 0.6, p.y + 0.1, p.z + Math.sin(a) * 0.6), 3, 0.9);
+      }
+      glow = Math.max(glow, 0.14 + (st.flick > 0 ? 0.3 * Math.random() : 0));
       // A flicker on the toroids once they hold some charge.
       const gf = glow * (0.85 + 0.15 * Math.sin(t * 9.3) * Math.sin(t * 3.1));
       glowMat.opacity = Math.min(0.6, gf * 0.55);

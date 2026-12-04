@@ -6,7 +6,7 @@
 // z across (+z south), the slab top at Y0. monster.js scales the whole thing up.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
+import { Kit, toonVC, outlineMaterial, gradientMap, softGradientMap } from './geom.js';
 import { rng } from '/shared/rng.js';
 
 export const Y0 = 0.9;
@@ -17,11 +17,14 @@ const SKIN_SHADE = '#323c33';
 const SKIN_LIGHT = '#6a7562';
 const SKIN_BLOTCH = '#3c463e';
 const SKIN_BRUISE = '#4a4048';
-const SKIN2 = '#5f5a45';
+const SKIN2 = '#6a6240';
 const SKIN2_SHADE = '#433f30';
+// The right forearm and hand: a third donor, dusky and warmer.
+const SKIN3 = '#5f5449';
 const LIPS = '#262420';
-const HAIR = '#141211';
-const HAIR_LIGHT = '#2e2a26';
+const HAIR = '#1f1a16';
+const HAIR_LIGHT = '#3b342c';
+const HAIR_STREAK = '#5e5850';
 const STITCH = '#0e0c0b';
 const SCAR = '#4a2e2a';
 const SHEET = '#9a9078';
@@ -37,6 +40,10 @@ const BOOT = '#3e2e24';
 const BOOT_DARK = '#221812';
 const SOLE = '#1c1612';
 const SCLERA = '#a49c7e';
+
+// Skin and sculpted forms get a soft ramp: the hall's hard three-step toon
+// bands cut a curved face into flat pale panels.
+const softVC = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: softGradientMap });
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
@@ -178,17 +185,27 @@ function headBake(p, n, c) {
 function hairShape(p) {
   headShape(p);
   const ang = Math.abs(Math.atan2(p.z, p.y)); // 0 = face, pi = back of the head
-  const fringe = -0.158 + 0.022 * Math.abs(Math.sin(p.z * 55 + 0.6)) + 0.012 * Math.sin(p.z * 23);
+  // A ragged fringe: a zigzag, plus a few locks hanging lower onto the brow.
+  const fringe = -0.162 + 0.03 * Math.abs(Math.sin(p.z * 41 + 0.6)) ** 0.7 + 0.012 * Math.sin(p.z * 23) + 0.034 * Math.max(0, Math.sin(p.z * 17 + 2.2)) ** 6;
   const line = fringe + (0.07 - fringe) * sm(0.8, 2.7, ang);
   const cov = sm(line + 0.01, line - 0.01, p.x);
-  p.multiplyScalar(0.92 + 0.13 * cov);
+  p.multiplyScalar(0.92 + 0.13 * cov + 0.045 * cov * hairClump(p, ang));
   if (p.x < -0.2) p.x -= 0.03 * cov * sm(-0.2, -0.3, p.x); // a flat, thick top
   return cov;
 }
+// Clumps of hair standing proud over the temples and the crown (0..1).
+function hairClump(p, ang) {
+  return Math.max(0, Math.sin(ang * 4.2 + 0.9) * Math.sin(p.x * 21 + 1.3)) ** 1.5 * sm(0.4, 1.0, ang);
+}
 function hairTint(p, cov, c) {
   c.set(HAIR);
+  const ang = Math.abs(Math.atan2(p.z, p.y));
   const s = Math.sin(p.z * 120 + p.y * 40) * 0.5 + 0.5;
-  if (s > 0.75) c.lerp(C(HAIR_LIGHT), 0.6);
+  if (s > 0.72) c.lerp(C(HAIR_LIGHT), 0.7);
+  c.lerp(C(HAIR_LIGHT), 0.6 * hairClump(p, ang));
+  // A grey streak back from the brow on his left side.
+  const st = Math.exp(-(((p.z - 0.07 - 0.02 * Math.sin(p.x * 14)) / 0.024) ** 2));
+  c.lerp(C(HAIR_STREAK), Math.min(0.85, st * (0.7 + 0.3 * s)));
 }
 
 function buildHead() {
@@ -403,7 +420,7 @@ export function buildBody({ poolTexture, EDGE = 0.78 }) {
   const outline = outlineMaterial(0.012);
   const addKit = (kit, parent, ol = outline) => {
     const g = kit.build();
-    const m = new THREE.Mesh(g, toonVC);
+    const m = new THREE.Mesh(g, softVC);
     parent.add(m);
     if (ol) parent.add(new THREE.Mesh(g, ol));
     return m;
@@ -559,13 +576,13 @@ export function buildBody({ poolTexture, EDGE = 0.78 }) {
     addKit(k, shoulder);
     const WR = V(0.08, -0.54, 0.07);
     const f = new Kit({ grade: false });
-    limb(f, V(0, 0, 0), WR, 0.12, 0.09, SKIN);
-    stitchRing(f, WR.clone().multiplyScalar(0.92), WR.clone().normalize(), 0.1);
+    limb(f, V(0, 0, 0), WR, 0.12, 0.09, SKIN3);
+    stitchRing(f, WR.clone().multiplyScalar(0.12), WR.clone().normalize(), 0.122);
     addKit(f, elbow);
     const limp = new Kit({ grade: false });
-    hand(limp, WR, WR.clone().normalize(), V(0, 0, 1), 0.55, SKIN);
+    hand(limp, WR, WR.clone().normalize(), V(0, 0, 1), 0.55, SKIN3);
     const fist = new Kit({ grade: false });
-    hand(fist, WR, WR.clone().normalize(), V(0, 0, 1), 1.55, SKIN);
+    hand(fist, WR, WR.clone().normalize(), V(0, 0, 1), 1.55, SKIN3);
     var limpHand = addKit(limp, elbow);
     var fistHand = addKit(fist, elbow);
     fistHand.visible = false;

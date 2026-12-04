@@ -88,12 +88,13 @@ function bookMaterial(map) {
           vec2 q = clamp(uv, 0.006, 0.994);
           if (aFace < 0.5) px = aCell.xy + vec2(q.x * ${COVER_W.toFixed(1)}, (1.0 - q.y) * ${CELL_H.toFixed(1)});
           else if (aFace < 1.5) px = aCell.xy + vec2(${(COVER_W + SPINE_W + 5).toFixed(1)}, 50.0);
-          else if (aFace < 2.5) px = aCell.xy + vec2(${(COVER_W + SPINE_W + 5).toFixed(1)}, 160.0);
+          else if (aFace < 2.5) px = aCell.xy + vec2(${(COVER_W + SPINE_W + 1).toFixed(1)} + q.x * 8.0, 110.0 + q.y * 90.0);
           else px = aCell.xy + vec2(${COVER_W.toFixed(1)} + q.x * aCell.z, (1.0 - q.y) * ${CELL_H.toFixed(1)});
           vMapUv = vec2(px.x / ${AW.toFixed(1)}, 1.0 - px.y / ${AH.toFixed(1)});
         }`,
       );
-    addLift(sh);
+    // A lower floor than the bottles': big parchment-edged books need less help.
+    addLift(sh, 0.38);
   };
   return m;
 }
@@ -143,7 +144,7 @@ function buildHero(scene) {
   };
   const coverT = tex(coverC);
   const plainBack = new THREE.MeshToonMaterial({ gradientMap, color: '#888' });
-  const pages = new THREE.MeshToonMaterial({ gradientMap, color: '#efe4c8' });
+  const pages = new THREE.MeshToonMaterial({ gradientMap, color: '#b8a47c' });
   const coverM = new THREE.MeshToonMaterial({ gradientMap, map: coverT });
   const spineM = new THREE.MeshToonMaterial({ gradientMap });
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [coverM, plainBack, pages, pages, spineM, pages]);
@@ -329,7 +330,7 @@ export function buildBooks(scene, { anchorOf }) {
       anchor.updateWorldMatrix(true, false);
       anchor.matrixWorld.decompose(tp, tq, sv);
       const below = stackY.get(`${st[1]}:${st[2]}`) ?? 0;
-      tp.y += -0.1 + below + (it.B.t * LOOSE_SCALE) / 2;
+      tp.y += -0.22 + below + (it.B.t * LOOSE_SCALE) / 2;
       tq.multiply(q2.setFromAxisAngle(UP, (st[2] % 2 ? 0.12 : -0.1) + ((it.b * 7) % 5) * 0.03)).multiply(LIE);
       return true;
     }

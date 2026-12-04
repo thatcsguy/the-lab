@@ -26,8 +26,9 @@ const RING_OFF = new THREE.Color('#2a1a14');
 const DEAD_RED = new THREE.Color('#a3201a');
 const LAMP_LIT = new THREE.Color(FUSE_COL.lit);
 // Glow and paint colour of each powered feature.
-const FEATURE_COL = { megaVat: '#7cff6b', serverTower: '#4fa8ff', kiln: '#ff9a3c', workLights: '#ffe27a' };
-const FEATURE_PAINT = { megaVat: '#4fae48', serverTower: '#3a7fd0', kiln: '#e07a2c', workLights: '#e3b62e' };
+// Each feature keeps its hue on its conduit, but sickly and dim, not neon.
+const FEATURE_COL = { megaVat: '#6f8a3a', serverTower: '#5f84b4', kiln: '#c47a3a', workLights: '#c9a453' };
+const FEATURE_PAINT = { megaVat: '#4a5e36', serverTower: '#3d5470', kiln: '#7a4a2a', workLights: '#7a6634' };
 // Where each conduit meets its feature: `drop` ones come down the side of the
 // feature to a junction box at eye level, the others end overhead.
 const ATTACH = {
@@ -38,7 +39,12 @@ const ATTACH = {
 };
 const POOL = 2; // real lights shared by the fixed boxes nearest the camera (2 keeps the lab at 18 lights)
 
-function radial(cx, cy, r, size = 128, stops = [[0, 1], [0.35, 0.5], [1, 0]]) {
+// Smooth falloffs sampled into gradient stops: both reach zero with zero
+// slope, so a pool or a wash never shows a rim where it ends.
+const curve = (f, n = 24) => Array.from({ length: n + 1 }, (_, i) => [i / n, Math.max(0, Math.min(1, f(i / n)))]);
+const SOFT = curve((t) => (1 - t * t) ** 3);
+const LONG = curve((t) => Math.exp(-4.5 * t * t) * (1 - t * t) ** 2);
+function radial(cx, cy, r, size = 128, stops = SOFT) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d');
@@ -112,12 +118,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
   // ---- Instanced layers -------------------------------------------------------
   const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
   const washTex = radial(0.5, 0.42, 0.42); // fades out before every edge of the quad
-  const poolTex = radial(0.5, 0.5, 0.5, 128, [
-    [0, 1],
-    [0.2, 0.62],
-    [0.55, 0.2],
-    [1, 0],
-  ]); // a long soft falloff, no visible rim
+  const poolTex = radial(0.5, 0.5, 0.5, 128, LONG); // a long soft falloff, no visible rim
   const washes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), additive(washTex), N);
   const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), additive(poolTex), N);
   pools.renderOrder = washes.renderOrder = -1;
@@ -260,7 +261,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
       const jb = A.drop ? { w: 0.42, h: 0.42, d: 0.3 } : { w: 0.36, h: 0.3, d: 0.36 };
       const ry = Math.atan2(ox, oz);
       kit.at({ x: end.x, z: end.z, ry }, (k) => {
-        k.box(jb.w, jb.h, jb.d, '#ffc61a', { y: end.y - jb.h / 2 });
+        k.box(jb.w, jb.h, jb.d, '#6e5a34', { y: end.y - jb.h / 2 });
         k.box(jb.w + 0.02, 0.05, jb.d + 0.02, paint, { y: end.y - jb.h / 2 - 0.02 });
       });
       const lampAt = A.drop ? new THREE.Vector3(end.x + ox * (jb.d / 2 + 0.03), end.y - 0.02, end.z + oz * (jb.d / 2 + 0.03)) : new THREE.Vector3(end.x, end.y - jb.h / 2 - 0.08, end.z);
@@ -379,7 +380,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
         ringList.forEach((r, i) => {
           const L = lab.powerOf(r.c.kind);
           const f = ((((r.s - t * 3.2) % 1.8) + 1.8) % 1.8) / 1.8;
-          const chase = f < 0.3 ? 1 : 0.35;
+          const chase = f < 0.3 ? 0.5 : 0.18; // dull: a third of the old neon
           col.copy(RING_OFF).lerp(DEAD_RED, blink * 0.55 * (1 - L)).lerp(r.c.color, L * chase);
           rings.setColorAt(i, col);
         });

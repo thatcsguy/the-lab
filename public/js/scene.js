@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { ROOM, FURNITURE, BUILT, LAYOUT } from '/shared/lab-layout.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
+import { Kit, toonVC, outlineMaterial, gradientMap, beamMaterial } from './geom.js';
 import { rng, hashString } from '/shared/rng.js';
 import { buildMonster, JOB_ICON } from './monster.js';
 import { drawIcon } from './book-art.js';
@@ -14,8 +14,9 @@ import { CABLE } from './props.js';
 // tones, not the puzzle palette.
 const C = ['#6a2a24', '#2e3f5a', '#7a6a3a', '#3a4a2e', '#4a2e44', '#7a4a2a', '#5a5248', '#2e4a44'];
 // Fog runs from near to far; the background is the fog colour.
-const DIRTY = { bg: new THREE.Color('#07080a'), hemi: 0.55 };
-const CLEAN = { bg: new THREE.Color('#10131a'), hemi: 0.7 };
+// (Blue-grey rather than black, so the far hall reads as a space.)
+const DIRTY = { bg: new THREE.Color('#0d1015'), hemi: 0.62 };
+const CLEAN = { bg: new THREE.Color('#13171f'), hemi: 0.74 };
 const FOG = { near: 14, far: 62 };
 const CANDLE = 0xffa860;
 
@@ -191,6 +192,28 @@ export function buildLab() {
       const zz = s < 0 ? ROOM.minZ + 0.25 : ROOM.maxZ - 0.25;
       over.box(0.55, 0.35, 0.5, '#4a4a4c', { x, y: ROOM.height - BEAM.h - 0.35, z: zz });
       over.box(0.45, 0.2, 0.36, '#3e3e40', { x, y: ROOM.height - BEAM.h - 0.55, z: zz - s * 0.07 });
+      // A pilaster from the string course up to the corbel.
+      over.box(0.42, ROOM.height - BEAM.h - 0.55 - 3.2, 0.16, '#454548', { x, y: 3.2, z: s < 0 ? ROOM.minZ + 0.08 : ROOM.maxZ - 0.08 });
+    }
+  }
+  // Wall relief: a moulded string course at sill height all the way round, and
+  // pilasters on the east and west walls between the windows.
+  for (const [x, z, w, d] of [
+    [cx, ROOM.minZ + 0.06, W, 0.12],
+    [cx, ROOM.maxZ - 0.06, W, 0.12],
+    [ROOM.minX + 0.06, cz, 0.12, D],
+    [ROOM.maxX - 0.06, cz, 0.12, D],
+  ]) {
+    over.box(w, 0.12, d, '#46464a', { x, y: 3.08, z });
+    over.box(w > d ? w : 0.18, 0.05, w > d ? 0.18 : d, '#3a3a3e', { x, y: 3.03, z: z + (w > d ? 0 : 0), sx: 1 });
+  }
+  for (const [xw, s, off] of [[ROOM.minX, 1, 11], [ROOM.maxX, -1, 14]]) {
+    for (let z = ROOM.minZ + 1.5; z < ROOM.maxZ - 1; z += 5) {
+      // keep clear of this wall's windows (every 10 m from minZ + off)
+      const dz = (((z - ROOM.minZ - off) % 10) + 10) % 10;
+      if (Math.min(dz, 10 - dz) < 1.6) continue;
+      over.box(0.16, ROOM.height - 3.2 - 0.1, 0.42, '#454548', { x: xw + s * 0.08, y: 3.2, z });
+      over.box(0.36, 0.3, 0.52, '#4a4a4c', { x: xw + s * 0.18, y: ROOM.height - 0.4, z });
     }
   }
   // Chandeliers: an iron ring on three chains, candle stubs round it.
@@ -494,7 +517,7 @@ const FURN = {
     const coneH = y - 0.1;
     const cone = new THREE.Mesh(
       new THREE.CylinderGeometry(1.45, 2.3, coneH, 32, 1, true).translate(0, -coneH / 2, 0),
-      new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0xff9a3c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+      beamMaterial({ color: 0xff9a3c, opacity: 0, edge: 1.5, fall: 1.2 }),
     );
     cone.position.set(f.x, y - 0.01, f.z);
     cone.renderOrder = 2;
@@ -536,7 +559,7 @@ const FURN = {
       hot.setRGB(1, 0.62 + fl * 0.1, 0.3);
       glow.material.color.copy(cold).lerp(hot, L);
       ring.material.color.copy(ringCold).lerp(ringHot, L * (0.85 + 0.15 * fl));
-      cone.material.opacity = 0.06 * L * fl;
+      cone.material.opacity = 0.1 * L * fl;
       floor.material.opacity = 0.3 * L;
       cone.visible = floor.visible = L > 0.01;
       embers.visible = L > 0.3;
@@ -724,9 +747,11 @@ function poolTexture() {
   c.width = c.height = 128;
   const g = c.getContext('2d');
   const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.45, 'rgba(255,255,255,0.55)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  // Smooth to zero (with zero slope) at the rim: no visible edge on floor or wall.
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    grd.addColorStop(t, `rgba(255,255,255,${(Math.exp(-2.2 * t * t) * (1 - t * t) ** 2).toFixed(4)})`);
+  }
   g.fillStyle = grd;
   g.fillRect(0, 0, 128, 128);
   poolTex = new THREE.CanvasTexture(c);
@@ -771,9 +796,11 @@ const DECOR = {
     }
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0x2a2a26 });
     const bulbGeo = new THREE.CircleGeometry(0.46, 20).rotateX(Math.PI / 2);
-    const coneMat = new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0xffc98a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    const coneH = yb - 0.42;
-    const coneGeo = new THREE.CylinderGeometry(0.48, 1.7, coneH, 24, 1, true).translate(0, -coneH / 2, 0);
+    // Short, soft cones that are gone well above head height; the warm floor
+    // pool does the rest.
+    const coneMat = beamMaterial({ color: 0xffb46a, opacity: 0, edge: 1.8, fall: 1.6 });
+    const coneH = (yb - 0.42) * 0.6;
+    const coneGeo = new THREE.CylinderGeometry(0.48, 1.25, coneH, 24, 1, true).translate(0, -coneH / 2, 0);
     const cones = [];
     for (const [x, z] of bulbs) {
       const b = new THREE.Mesh(bulbGeo, bulbMat);
@@ -785,22 +812,22 @@ const DECOR = {
       scene.add(cone);
       cones.push(cone);
     }
-    const pool = additiveDisc(1, 0xfff1c9);
+    const pool = additiveDisc(1, 0xffb060);
     pool.scale.set(d.w + 4, 1, d.d + 4);
     pool.position.set(d.x, 0.025, d.z);
     scene.add(pool);
     // Modest: the cones and the floor pool carry the look, a hot light would bleach the area.
-    const light = new THREE.PointLight(0xfff1d6, 0, 11, 1.6);
+    const light = new THREE.PointLight(0xffd9a6, 0, 11, 1.6);
     light.position.set(d.x, yb - 1.2, d.z);
     scene.add(light);
     const dark = new THREE.Color('#2a2a26');
-    const lit = new THREE.Color('#f0d8a8');
+    const lit = new THREE.Color('#d8a868');
     powerFlash(scene, animated, P, d.x, yb - 0.6, d.z, 0xfff1c9, 9);
     animated.push(() => {
       const L = P.level;
       bulbMat.color.copy(dark).lerp(lit, L);
-      coneMat.opacity = 0.035 * L;
-      pool.material.opacity = 0.16 * L;
+      coneMat.opacity = 0.05 * L;
+      pool.material.opacity = 0.12 * L;
       light.intensity = 16 * L * (1 + 2 * (P.flash ?? 0));
       const vis = L > 0.01;
       pool.visible = vis;
@@ -1068,7 +1095,17 @@ function crateBox(k, w, h, d, y, r) {
 
 // ---- Loose litter (walk-through), instanced, fading with the stations near it ----
 const LITTER = {
-  puddle: { tint: true, build: (k) => k.disc(0.55, '#ffffff', { y: 0.006, sx: 1.4 }, 18).disc(0.18, '#ffffff', { x: 0.7, y: 0.007, z: 0.25 }, 10) },
+  // Dark and wet: a thin lighter rim where it catches the light, a darker body.
+  puddle: {
+    tint: true,
+    build: (k) =>
+      k
+        .disc(0.57, '#b0b0b0', { y: 0.004, sx: 1.4 }, 18)
+        .disc(0.54, '#4a4a4a', { y: 0.008, sx: 1.4 }, 18)
+        .disc(0.12, '#8a8a8a', { x: -0.2, y: 0.011, z: -0.12, sx: 2.2 }, 10)
+        .disc(0.19, '#b0b0b0', { x: 0.7, y: 0.004, z: 0.25 }, 10)
+        .disc(0.17, '#4a4a4a', { x: 0.7, y: 0.008, z: 0.25 }, 10),
+  },
   cableHeap: {
     outline: true,
     build: (k) => {
@@ -1099,17 +1136,24 @@ const LITTER = {
   glassBits: {
     build: (k) => {
       const r = rng(4);
-      for (let i = 0; i < 9; i++) k.shard([[0, 0], [0.06 + r() * 0.06, 0.02], [0.02, 0.06 + r() * 0.05]], 0.008, i % 3 ? '#bfe9ff' : '#ffffff', { x: (r() - 0.5) * 0.7, y: 0.004, z: (r() - 0.5) * 0.6, ry: r() * 6 });
+      for (let i = 0; i < 9; i++) k.shard([[0, 0], [0.06 + r() * 0.06, 0.02], [0.02, 0.06 + r() * 0.05]], 0.008, i % 3 ? '#7f9088' : '#a3aa98', { x: (r() - 0.5) * 0.7, y: 0.004, z: (r() - 0.5) * 0.6, ry: r() * 6 });
     },
   },
   rag: { tint: true, build: (k) => k.box(0.35, 0.03, 0.28, '#ffffff', { y: 0.005, ry: 0.3, rz: 0.05 }).box(0.2, 0.04, 0.2, '#ffffff', { x: 0.12, y: 0.01, z: 0.08, ry: 1 }) },
   cone: {
     outline: true,
     build: (k) => {
-      // A tall clay funnel.
-      k.box(0.34, 0.03, 0.34, IRON_DARK, {});
-      k.cyl(0.03, 0.14, 0.5, RUST, { y: 0.03 }, 12);
-      k.cyl(0.085, 0.11, 0.08, BONE, { y: 0.2 }, 12);
+      // (The layout still calls it a cone.) A guttered candle stub on an
+      // iron pricket stand, wax run down over the dish.
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        k.box(0.025, 0.36, 0.025, IRON_DARK, { x: Math.cos(a) * 0.09, z: Math.sin(a) * 0.09, rx: Math.sin(a) * 0.25, rz: -Math.cos(a) * 0.25 });
+      }
+      k.cyl(0.13, 0.1, 0.03, IRON_DARK, { y: 0.34 }, 12);
+      k.cyl(0.055, 0.06, 0.14, '#b8ab88', { y: 0.37 }, 10);
+      k.cyl(0.07, 0.075, 0.015, '#a89a78', { y: 0.37 }, 10);
+      k.sphere(0.022, '#a89a78', { x: 0.05, y: 0.42, z: 0.02, sy: 1.8 }, 6, 5);
+      k.box(0.006, 0.03, 0.006, '#141210', { y: 0.51 });
     },
   },
   bottle: {
@@ -1901,7 +1945,8 @@ function gothicWindows(scene) {
   }
   // Moonlight: six faint shafts from north and west windows, slanting in and down.
   const shafts = [];
-  const shaftMat = new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0x8fa8d8, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  // Soft beams: no flat sides, no hard edge, gone before the floor.
+  const shaftMat = beamMaterial({ color: 0x8fa8d8, opacity: 0.11, edge: 1.5, fall: 0.8 });
   const patchMat = new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0x6c84b4, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false });
   const north = spots.filter((s) => s.side === 'N');
   const west = spots.filter((s) => s.side === 'W');
@@ -1911,7 +1956,7 @@ function gothicWindows(scene) {
     d.normalize();
     const top = new THREE.Vector3(sp.x + Math.sin(sp.ry) * 0.05, Y - 0.2, sp.z + Math.cos(sp.ry) * 0.05);
     const L = top.y / -d.y;
-    const g = new THREE.CylinderGeometry(0.62, 1.5, L, 8, 1, true);
+    const g = new THREE.CylinderGeometry(0.62, 1.6, L, 24, 1, true);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().negate()));
     const m = new THREE.Mesh(g, shaftMat);
     m.position.copy(top).addScaledVector(d, L / 2);

@@ -3,6 +3,7 @@
 // so the same painter makes the atlas for every book in the room and the big
 // readable cover for the one in your hands.
 import { FIELDS, SERIES, BOOKS, roman } from '/shared/library/catalogue.js';
+import { rng } from '/shared/rng.js';
 
 export const SERIF = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", "DejaVu Serif", "Times New Roman", serif';
 
@@ -920,8 +921,20 @@ export function paintPlain(g, b, x, y, w, h) {
   const s = SERIES[BOOKS[b].series];
   g.fillStyle = shade(s.look.bg, 0.88);
   g.fillRect(x, y, w, h / 2);
-  g.fillStyle = '#efe4c8';
-  g.fillRect(x, y + h / 2, w, h / 2);
+  // Page edges (sampled across the book's thickness, x): foxed parchment with
+  // fine page lines, darker toward both boards, and a few damp stains.
+  const r = rng(b * 7919 + 13);
+  for (let i = 0; i < w; i++) {
+    const u = (i + 0.5) / w;
+    const edge = Math.min(1, Math.abs(u - 0.5) * 2) ** 3;
+    const k = 0.95 + r() * 0.07 - edge * 0.4;
+    g.fillStyle = `rgb(${Math.round(162 * k)},${Math.round(148 * k)},${Math.round(118 * k)})`;
+    g.fillRect(x + i, y + h / 2, 1, h / 2);
+  }
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = `rgba(80,60,36,${0.06 + r() * 0.08})`;
+    g.fillRect(x, y + h / 2 + r() * (h / 2 - 30), w, 14 + r() * 24);
+  }
 }
 
 // Spine of book b into (x, y, w, h), upright. The title runs top to bottom.

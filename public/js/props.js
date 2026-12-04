@@ -13,7 +13,7 @@ import { rng } from '/shared/rng.js';
 import { FUSE } from '/shared/layout/templates.js';
 
 const C = PALETTE.map((p) => p.hex);
-const GLASS = '#d8f3ff';
+const GLASS = '#7f8f88'; // smoky lab glass
 const WOOD = '#9a6a3f';
 const WOOD_DARK = '#6e4a2b';
 const STEEL = '#8d99a6';
@@ -62,16 +62,31 @@ export const DECANT_SHADE = { top: 1.18, divider: 0.72 };
 export function decantRackKit(n) {
   const w = decantWidth(n);
   const B = DECANT.BOARD_Y;
-  return new Kit()
+  const k = new Kit()
     .box(w, 0.05, 0.22, WOOD, { y: B - 0.05 })
-    // A dark splash-back taller than any carried vial: the pour is always
-    // seen against a calm surface, never against the room.
-    .box(w, 0.62, 0.03, '#2a3338', { y: B, z: -0.08 })
+    // A dark, scorched splash-back taller than any carried vial: the pour is
+    // always seen against a calm surface, never against the room.
+    .box(w, 0.62, 0.03, '#2b2520', { y: B, z: -0.08 })
     // A rail across it, which is what keeps round-bottomed tubes upright.
     .box(w, 0.02, 0.02, WOOD, { y: B + 0.29, z: -0.055 })
     .box(0.035, 0.36, 0.22, WOOD_DARK, { x: -w / 2, y: B - 0.05 })
     .box(0.035, 0.36, 0.22, WOOD_DARK, { x: w / 2, y: B - 0.05 })
     .box(w, 0.018, 0.016, WOOD, { y: B, z: 0.075 });
+  const r = rng(n * 31 + 7);
+  // Grain on the rack's top and front: long darker streaks, a few lighter.
+  for (let i = 0; i < 9; i++) {
+    const z = -0.06 + r() * 0.17;
+    const len = w * (0.3 + r() * 0.6);
+    k.box(len, 0.001, 0.004 + r() * 0.006, i % 3 ? WOOD_DARK : '#b08050', { x: (r() - 0.5) * (w - len), y: B + 0.0003, z });
+  }
+  for (let i = 0; i < 3; i++) k.box(w * (0.4 + r() * 0.5), 0.004, 0.001, WOOD_DARK, { x: (r() - 0.5) * w * 0.3, y: B - 0.045 + i * 0.014, z: 0.1105 });
+  // Old rings and splashes on the top, and soot on the back board.
+  for (let i = 0; i < 4; i++) k.disc(0.025 + r() * 0.03, i % 2 ? '#3a2616' : '#4a3a22', { x: (r() - 0.5) * (w - 0.1), y: B + 0.0008 + i * 0.0002, z: 0.03 + r() * 0.06, sx: 1 + r() * 0.6 }, 12);
+  for (let i = 0; i < 3; i++) k.disc(0.035 + r() * 0.03, '#1e1915', { x: (r() - 0.5) * (w - 0.2), y: B + 0.36 + r() * 0.15, z: -0.0645 + i * 0.0003, rx: Math.PI / 2, sz: 1.8 }, 10);
+  // A brass label plate, its lettering long rubbed off.
+  k.box(0.16, 0.045, 0.004, '#8a6a30', { x: 0, y: B + 0.53, z: -0.0635 });
+  k.box(0.12, 0.006, 0.002, '#4a3a1c', { x: 0, y: B + 0.55, z: -0.061 });
+  return k;
 }
 
 // The shared vial parts, in vial space (origin at the rim's centre).
@@ -80,9 +95,9 @@ export function decantVialGeos() {
   return {
     tube: new THREE.CylinderGeometry(R_GLASS, R_GLASS, TUBE, 18, 1, true).translate(0, -TUBE / 2, 0),
     bowl: new THREE.SphereGeometry(R_GLASS, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(0, -TUBE, 0),
-    rim: new THREE.TorusGeometry(R_GLASS + 0.002, 0.006, 6, 20).rotateX(Math.PI / 2),
+    rim: new THREE.TorusGeometry(R_GLASS + 0.001, 0.0032, 6, 20).rotateX(Math.PI / 2),
     // a highlight strip down the front of the glass
-    shine: new THREE.PlaneGeometry(0.008, TUBE * 0.8).translate(R_GLASS * 0.55, -TUBE * 0.5, R_GLASS * 0.8),
+    shine: new THREE.PlaneGeometry(0.006, TUBE * 0.62).translate(R_GLASS * 0.55, -TUBE * 0.42, R_GLASS * 0.8),
     layer: new THREE.CylinderGeometry(R_LIQ, R_LIQ, LAYER_H, 16).translate(0, LAYER_H / 2, 0),
     disc: new THREE.CylinderGeometry(R_LIQ + 0.0006, R_LIQ + 0.0006, 0.003, 16),
     cap: new THREE.SphereGeometry(R_LIQ, 16, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
@@ -145,8 +160,8 @@ function decanting(n) {
   // Mess A: puddles on the bench and the floor, drips down the bench front.
   // Spills: the liquid gone dark on the stone, with a wet highlight at the edge.
   const wet = (k, r, c, o) => {
-    k.disc(r * 1.05, '#8a877c', { ...o, y: o.y - 0.0025 });
-    k.disc(r, new THREE.Color(c).lerp(new THREE.Color('#15120f'), 0.55), o);
+    k.disc(r * 1.04, '#7a7870', { ...o, y: o.y - 0.0025 });
+    k.disc(r, new THREE.Color(c).lerp(new THREE.Color('#15120f'), 0.8), o);
     return k;
   };
   const messA = new Kit();
@@ -191,7 +206,13 @@ export const BRASS = '#b8964a';
 // The cabinet body without its fixed sockets; also used by the live station.
 export function patchCabinetKit() {
   const H = 1.8;
-  return new Kit()
+  const k = new Kit();
+  // The slate is three slabs: hairline seams between them, and a bolt in
+  // each corner; rivets along the iron bars.
+  for (const y of [0.9, 1.25]) k.box(0.8, 0.004, 0.002, '#141316', { y, z: 0.2955 });
+  for (const x of [-0.38, 0.38]) for (const y of [0.58, 0.87, 0.93, 1.22, 1.28, 1.57]) k.sphere(0.008, '#4a4a50', { x, y, z: 0.297 }, 6, 4);
+  for (let i = 0; i < 9; i++) for (const y of [0.55, 1.62]) k.sphere(0.007, '#56585e', { x: -0.4 + i * 0.1, y, z: 0.306 }, 6, 4);
+  return k
     .box(0.96, H - 0.08, 0.56, '#34373c', { y: 0.08 }) // cast iron
     .box(0.9, 0.08, 0.5, STEEL_DARK, { y: 0 })
     .box(0.98, 0.04, 0.58, '#45494f', { y: H - 0.04 })
@@ -265,7 +286,7 @@ function patchpanel() {
     const [i, j] = key.split(',').map(Number);
     clean.cyl(0.021, 0.021, 0.035, BRASS, { x: sx(i), y: sy(j), z: 0.3175, rx: Math.PI / 2, center: true }, 10);
   }
-  clean.box(0.12, 0.08, 0.013, '#5fd35f', { x: 0.3, y: 1.66, z: 0.288 });
+  clean.box(0.12, 0.08, 0.013, '#55663a', { x: 0.3, y: 1.66, z: 0.288 }); // a dull green 'passed' tab
 
   return { base: base.build(), mess: [messA.build(), messB.build(), messC.build()], clean: clean.build() };
 }
@@ -327,23 +348,28 @@ function shards() {
 // ---- Fuse boxes (wall-mounted) ---------------------------------------------------
 // Local frame: the box's centre is at x = z = 0, its front faces +z, its back
 // is at z = -d/2 and the wall is FUSE.standoff further back. y is from the floor.
-const FUSE_BODY = '#b8743c'; // rust-orange sheet steel: easy to spot on a grey-green wall
-const FUSE_BODY_BIG = '#4f5b64';
+const FUSE_BODY = '#7a5232'; // weathered oak: warmer than the stone, so it still reads on the wall
+const FUSE_BODY_BIG = '#45413c';
+const FUSE_SEAM = '#2a1c12';
+const FUSE_IRON = '#2c2a28';
 const HAZARD = '#b08a2e'; // ochre: hazard paint gone dull
 const INK = '#1b1f22';
 
 // Board colours shared by the stand-in prop and the live panel.
 export const FUSE_COL = {
   board: '#1e2824',
-  module: '#46534e', // each cell's raised backing plate: one lamp, one switch
-  plate: '#6c7883',
-  lever: '#ece6d4', // light handle so up / down reads on the dark board
-  tip: '#e2412f',
+  module: '#3e3a35', // each cell's raised backing plate: one lamp, one switch
+  plate: '#6a6157', // pale slate under a black toggle, so up / down reads
+  lever: '#1c1816', // bakelite
+  tip: '#a8823c', // brass knob (bone once thrown, in the live panel)
+  tipUp: '#e2d6b8',
   smoke: '#2b2826', // an off lamp is smoked glass, not a red light
   lit: '#ffc56b',
   flagOff: '#14191b',
-  flagOn: '#3ee0ff', // the window a raised lever uncovers
+  flagOn: '#d8c49a', // the bone-enamel window a raised lever uncovers
   copper: '#b86a2e',
+  bezel: '#8a7448', // brass
+  soot: '#161311',
 };
 
 // The door is folded right back, a little toward you.
@@ -438,7 +464,7 @@ function rulePicto(k, cx, cy, z, size, chaotic, face = 1) {
       k.cyl(r, r, 0.002, lit.has(`${c},${rr}`) ? FUSE_COL.lit : '#4a4440', { x: P.x, y: P.y, z: z + face * 0.002, rx: Math.PI / 2, center: true }, 14);
     }
   }
-  k.torus(r * 1.45, r * 0.28, FUSE_COL.tip, { x: A.x, y: A.y, z: z + face * 0.003 }, Math.PI * 2, 16);
+  k.torus(r * 1.45, r * 0.28, '#a83228', { x: A.x, y: A.y, z: z + face * 0.003 }, Math.PI * 2, 16);
 }
 
 // The cabinet: brackets, body, inner board, open door, conduit, caged wall
@@ -477,32 +503,52 @@ export function fuseCabinetKit(big = false, { handle = false } = {}) {
     run(w, (u, l, c) => k.box(l, lip, 0.012, c, { x: u, y: y0 + h - lip, z: d / 2 }).box(l, lip, 0.012, c, { x: u, y: y0, z: d / 2 }));
     run(h - 2 * lip, (u, l, c) => k.box(lip, l, 0.012, c, { x: -w / 2 + lip / 2, y: y0 + h / 2 + u - l / 2, z: d / 2 }).box(lip, l, 0.012, c, { x: w / 2 - lip / 2, y: y0 + h / 2 + u - l / 2, z: d / 2 }));
     // Corner bolts; the main breaker on the right side is the restart lever.
-    for (const sx of [-1, 1]) for (const fy of [0, 1]) k.cyl(0.018, 0.018, 0.02, '#c8d0d6', { x: sx * (w / 2 - 0.03), y: y0 + 0.03 + fy * (h - 0.06), z: d / 2 + 0.012, rx: Math.PI / 2, center: true }, 8);
+    for (const sx of [-1, 1]) for (const fy of [0, 1]) k.cyl(0.018, 0.018, 0.02, '#5a5650', { x: sx * (w / 2 - 0.03), y: y0 + 0.03 + fy * (h - 0.06), z: d / 2 + 0.012, rx: Math.PI / 2, center: true }, 8);
     k.box(0.012, 0.34, 0.2, HAZARD, { x: w / 2 + 0.006, y: y0 + h * 0.45 - 0.06 });
     k.box(0.05, 0.22, 0.1, STEEL_DARK, { x: w / 2 + 0.025, y: y0 + h * 0.45 });
     if (handle) k.box(0.04, 0.04, 0.2, '#d8452f', { x: w / 2 + 0.075, y: y0 + h * 0.45 + 0.16, z: 0.04, rx: -0.5 });
   } else {
-    k.box(w, lip, 0.01, '#4d5a55', { y: y0 + h - lip, z: d / 2 })
-      .box(w, lip, 0.01, '#4d5a55', { y: y0, z: d / 2 })
-      .box(lip, h, 0.01, '#4d5a55', { x: -w / 2 + lip / 2, y: y0, z: d / 2 })
-      .box(lip, h, 0.01, '#4d5a55', { x: w / 2 - lip / 2, y: y0, z: d / 2 });
+    k.box(w, lip, 0.01, FUSE_IRON, { y: y0 + h - lip, z: d / 2 })
+      .box(w, lip, 0.01, FUSE_IRON, { y: y0, z: d / 2 })
+      .box(lip, h, 0.01, FUSE_IRON, { x: -w / 2 + lip / 2, y: y0, z: d / 2 })
+      .box(lip, h, 0.01, FUSE_IRON, { x: w / 2 - lip / 2, y: y0, z: d / 2 });
     // The restart lever's mount on the right side, on a hazard plate.
     k.box(0.012, 0.26, 0.14, HAZARD, { x: w / 2 + 0.006, y: y0 + 0.17 });
     k.box(0.03, 0.16, 0.08, STEEL_DARK, { x: w / 2 + 0.015, y: y0 + 0.22 });
   }
-  // Hinges and the door, swung right round to lie open against the wall. Its
-  // inside, which faces you now, carries the rule as a big pictogram.
-  for (const fy of [0.15, 0.85]) k.cyl(0.012, 0.012, 0.07, '#9aa5b1', { x: -w / 2, y: y0 + h * fy - 0.035, z: d / 2 }, 8);
+  // Plank seams down the sides, and soot from years of arcing up the inside.
+  if (!big) {
+    for (const sx of [-1, 1]) {
+      for (let i = 1; i < 3; i++) k.box(0.003, h - 0.02, 0.005, FUSE_SEAM, { x: sx * (w / 2 + 0.001), y: y0 + 0.01, z: -d / 2 + (i * d) / 3 });
+      for (let i = 1; i < 4; i++) k.box(0.003, 0.005, d - 0.03, FUSE_SEAM, { x: sx * (w / 2 - t - 0.001), y: y0 + (i * h) / 4, z: 0.01 });
+      k.box(0.003, h * 0.5, d * 0.7, FUSE_COL.soot, { x: sx * (w / 2 - t - 0.0015), y: y0 + h * 0.45, z: -0.01 });
+    }
+  }
+  // Iron strap hinges and the door, swung right round to lie open against the
+  // wall. Its inside, which faces you now, carries the rule as a big pictogram
+  // on a stained sheet of paper pinned to the planks.
+  for (const fy of [0.15, 0.85]) k.cyl(0.013, 0.013, 0.07, FUSE_IRON, { x: -w / 2, y: y0 + h * fy - 0.035, z: d / 2 }, 8);
   const dw = D.doorW;
   k.at({ x: -w / 2, z: d / 2, ry: DOOR_RY }, (kk) => {
     kk.box(dw, h, 0.02, body, { x: dw / 2, y: y0, z: 0.012 });
-    kk.box(dw * 0.86, h * 0.62, 0.004, '#e8dfc2', { x: dw / 2, y: y0 + h * 0.2, z: -0.0 });
-    kk.box(0.03, 0.12, 0.03, '#c8d0d6', { x: dw - 0.05, y: y0 + h * 0.45, z: 0.035 });
+    // Planks: seams on both faces.
+    for (let i = 1; i < 4; i++) for (const fz of [-0.0005, 0.0225]) kk.box(0.004, h - 0.01, 0.003, FUSE_SEAM, { x: (i * dw) / 4, y: y0 + 0.005, z: fz });
+    // Strap hinges across the inside, top and bottom, with rivets.
+    for (const fy of [0.07, 0.88]) {
+      kk.box(dw * 0.88, 0.032, 0.005, FUSE_IRON, { x: dw * 0.44, y: y0 + h * fy, z: -0.001 });
+      for (let i = 0; i < 4; i++) kk.sphere(0.006, '#45403a', { x: 0.03 + i * dw * 0.26, y: y0 + h * fy + 0.016, z: -0.004 }, 6, 4);
+    }
+    kk.box(dw * 0.86, h * 0.62, 0.004, '#b9a983', { x: dw / 2, y: y0 + h * 0.2, z: -0.0, rz: 0.012 });
+    // A tea-coloured stain and a scorch on the paper, and the pins.
+    kk.cyl(dw * 0.16, dw * 0.16, 0.001, '#9a8662', { x: dw * 0.72, y: y0 + h * 0.74, z: -0.0025, rx: Math.PI / 2, center: true, sx: 1.3 }, 14);
+    kk.cyl(dw * 0.1, dw * 0.1, 0.001, '#6e5a40', { x: dw * 0.2, y: y0 + h * 0.26, z: -0.0025, rx: Math.PI / 2, center: true, sx: 1.6 }, 12);
+    for (const [px, py] of [[0.1, 0.8], [0.9, 0.81], [0.1, 0.21], [0.9, 0.2]]) kk.sphere(0.007, '#8a6a30', { x: dw * px, y: y0 + h * py, z: -0.004 }, 6, 4);
+    kk.box(0.03, 0.12, 0.03, '#6e5a32', { x: dw - 0.05, y: y0 + h * 0.45, z: 0.035 });
   });
   // Conduit from the top of the box up the wall.
   const cr = big ? 0.05 : 0.025;
-  k.cyl(cr, cr, 2.38 - (y0 + h), '#7f8d9c', { x: w * 0.3, y: y0 + h, z: wallZ + cr + 0.01 }, 10);
-  k.box(cr * 2.6, 0.05, FUSE.standoff + 0.05, '#7f8d9c', { x: w * 0.3, y: y0 + h - 0.01, z: wallZ + (FUSE.standoff + 0.05) / 2 });
+  k.cyl(cr, cr, 2.38 - (y0 + h), '#4a4640', { x: w * 0.3, y: y0 + h, z: wallZ + cr + 0.01 }, 10);
+  k.box(cr * 2.6, 0.05, FUSE.standoff + 0.05, '#4a4640', { x: w * 0.3, y: y0 + h - 0.01, z: wallZ + (FUSE.standoff + 0.05) / 2 });
   // The caged wall lamp above: bracket, cap, cage.
   const [, by, bz] = fuseDimsOf(big).bulb;
   const cage = big ? 0.1 : 0.075;
@@ -554,8 +600,9 @@ function fuseBoard(k, big, n) {
     const F = G.flag(i);
     const S = G.sw(i);
     k.box(G.module.w, G.module.h, 0.006, FUSE_COL.module, { x: C.x, y: C.y, z: Z + 0.003, center: true });
+    k.cyl(p * 0.26, p * 0.26, 0.001, FUSE_COL.soot, { x: L.x, y: L.y + p * 0.03, z: Z + 0.0068, rx: Math.PI / 2, center: true, sz: 1.25 }, 14);
     k.cyl(p * 0.15, p * 0.15, 0.006, FUSE_COL.smoke, { x: L.x, y: L.y, z: Z + 0.009, rx: Math.PI / 2, center: true }, 12);
-    k.torus(p * 0.17, p * 0.03, '#b7c1c9', { x: L.x, y: L.y, z: Z + 0.008 }, Math.PI * 2, 14);
+    k.torus(p * 0.17, p * 0.03, FUSE_COL.bezel, { x: L.x, y: L.y, z: Z + 0.008 }, Math.PI * 2, 14);
     k.box(P.w, P.h, 0.006, FUSE_COL.plate, { x: P.x, y: P.y, z: Z + 0.009, center: true });
     k.box(F.w, F.h, 0.002, FUSE_COL.flagOff, { x: F.x, y: F.y, z: Z + 0.0125, center: true });
     // lever down: from the pivot, down and out
@@ -615,7 +662,7 @@ function fuseProp(big, n) {
   }
   // Clean: a green pilot lamp and a brass inspection tag.
   const clean = new Kit()
-    .sphere(0.02, '#5fd35f', { x: -w / 2 + 0.08, y: y0 + h - (big ? 0.08 : 0.065), z: D.boardZ + 0.015 }, 10, 8)
+    .sphere(0.02, '#6f8a3a', { x: -w / 2 + 0.08, y: y0 + h - (big ? 0.08 : 0.065), z: D.boardZ + 0.015 }, 10, 8)
     .box(0.07, 0.045, 0.004, '#c9a650', { x: w / 2 + 0.03, y: y0 + h * 0.3, z: d / 2 - 0.02, rz: 0.15 });
 
   return { base: base.build(), mess: [messA.build(), messB.build(), messC.build()], clean: clean.build(), glow: fusePictoKit(big).build() };

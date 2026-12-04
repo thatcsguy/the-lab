@@ -90,7 +90,9 @@ function buildBody(color, seed) {
   const crew = new THREE.Color(color);
   const suit = new THREE.Color('#6a5f4c').lerp(crew, 0.22);
   const suitDark = suit.clone().offsetHSL(0, 0, -0.1);
-  const skin = SKIN_TONES[seed % SKIN_TONES.length];
+  // Skin pulled a fifth of the way toward the sacking, so it is not the
+  // loudest colour on the figure.
+  const skin = new THREE.Color(SKIN_TONES[seed % SKIN_TONES.length]).lerp(new THREE.Color('#6a5f4c'), 0.2);
   const hair = HAIR_TONES[(seed >> 4) % HAIR_TONES.length];
 
   const M = {
@@ -236,7 +238,14 @@ function buildBody(color, seed) {
   for (const side of [-1, 1]) {
     H.add(part(sphere(0.08, 12, 10), M.hair, { x: side * 0.215, y: cy + 0.07, z: 0.05, sx: 0.6 }));
   }
-  H.add(part(sphere(0.14, 14, 12), M.hair, { y: cy + 0.03, z: 0.17, sx: 1.45, sz: 0.6 }));
+  // The back of the skull is hair from the cap down to the collar (the follow
+  // camera always sees it), with a ragged edge at the nape.
+  H.add(part(geo('hairBack', () => new THREE.SphereGeometry(R + 0.012, 28, 16, 0.12, Math.PI - 0.24, 0, Math.PI * 0.8)), M.hair, { y: cy }));
+  for (let i = 0; i < 7; i++) {
+    const a = 0.35 + (i / 6) * (Math.PI - 0.7);
+    const yy = cy - R * 0.74 - (i % 2) * 0.025;
+    H.add(part(sphere(0.05, 10, 8), M.hair, { x: -Math.cos(a) * R * 0.62, y: yy, z: Math.sin(a) * R * 0.62, sy: 1.3, outline: false }));
+  }
 
   // Cap: dome + brim + button, in the player's colour.
   const capR = R + 0.016;
