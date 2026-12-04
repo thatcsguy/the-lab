@@ -269,7 +269,7 @@ export function buildBooks(scene, { anchorOf }) {
   // Focus glow under the pile you'd lift from (sized for the loose books).
   const focusMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.6 * LOOSE_SCALE, 0.6 * LOOSE_SCALE).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,245,200,0.9)', 'rgba(255,230,150,0.35)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,190,110,0.5)', 'rgba(220,140,60,0.18)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   focusMesh.visible = false;
   focusMesh.renderOrder = 1;

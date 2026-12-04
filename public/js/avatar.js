@@ -24,10 +24,12 @@ const gradientMap = (() => {
 // The crew wear work clothes, not toy colours: every avatar colour is knocked
 // back a little (same hue, less saturation, a touch darker) to sit in the hall.
 const hsl = { h: 0, s: 0, l: 0 };
+// Faded, sooty cloth: the crew colour survives, but as a dye on canvas.
+const CANVAS = new THREE.Color('#5e5444');
 function workworn(color) {
   const c = new THREE.Color(color);
   c.getHSL(hsl, THREE.SRGBColorSpace);
-  return c.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.86, THREE.SRGBColorSpace);
+  return c.setHSL(hsl.h, hsl.s * 0.4, hsl.l * 0.7, THREE.SRGBColorSpace).lerp(CANVAS, 0.2);
 }
 const toonCache = new Map();
 function toon(color) {
@@ -83,8 +85,11 @@ function hash(str) {
 // ---- Model ------------------------------------------------------------------
 
 function buildBody(color, seed) {
-  const suit = new THREE.Color(color);
-  const suitDark = suit.clone().offsetHSL(0, 0, -0.14);
+  // The crew colour is a dye: the cap, the neckerchief and a little of it in
+  // the canvas coveralls, which are mostly the colour of old sacking.
+  const crew = new THREE.Color(color);
+  const suit = new THREE.Color('#6a5f4c').lerp(crew, 0.22);
+  const suitDark = suit.clone().offsetHSL(0, 0, -0.1);
   const skin = SKIN_TONES[seed % SKIN_TONES.length];
   const hair = HAIR_TONES[(seed >> 4) % HAIR_TONES.length];
 
@@ -94,11 +99,15 @@ function buildBody(color, seed) {
     skin: toon(skin),
     skinShade: toon(new THREE.Color(skin).offsetHSL(0, 0.05, -0.08)),
     hair: toon(hair),
-    glove: toon(0xb8873e),
-    boot: toon(0x2c2a33),
+    crew: toon(crew),
+    crewDark: toon(crew.clone().offsetHSL(0, 0, -0.12)),
+    apron: toon(0x4a3626),
+    glove: toon(0x5a4230),
+    boot: toon(0x1e1a18),
     belt: toon(0x3a2c22),
-    buckle: toon(0xd8d8e0),
-    white: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    buckle: toon(0x8a7a5a),
+    white: new THREE.MeshToonMaterial({ color: 0xcfc6b0, gradientMap }),
+    glint: new THREE.MeshBasicMaterial({ color: 0xe8e0d0 }),
     ink: new THREE.MeshBasicMaterial({ color: 0x16131c }),
     lens: new THREE.MeshToonMaterial({ color: 0x6f9a8c, emissive: 0x1a3a32, gradientMap }),
     mouth: new THREE.MeshBasicMaterial({ color: 0x5a2230 }),
@@ -110,6 +119,14 @@ function buildBody(color, seed) {
   // Hips: everything hangs off this so the whole body can bob.
   J.hips = pivot(root, 0, 0.82, 0);
   J.hips.add(part(sphere(0.17), M.suitDark, { sy: 0.72, sz: 0.82 }));
+
+  // A small lantern hooked on the belt (the warm light that follows you).
+  {
+    const lan = pivot(J.hips, 0.215, 0.0, -0.04);
+    lan.add(part(geo('lanCage', () => new THREE.CylinderGeometry(0.045, 0.05, 0.11, 6, 1, true)), M.boot, { y: -0.08 }));
+    lan.add(part(geo('lanCap', () => new THREE.ConeGeometry(0.055, 0.05, 6)), M.boot, { y: -0.005 }));
+    lan.add(part(geo('lanGlow', () => new THREE.SphereGeometry(0.03, 10, 8)), new THREE.MeshBasicMaterial({ color: 0xffc070 }), { y: -0.08, outline: false }));
+  }
 
   // Legs.
   for (const side of [-1, 1]) {
@@ -146,6 +163,17 @@ function buildBody(color, seed) {
   belt.rotation.x = Math.PI / 2;
   J.spine.add(belt);
   J.spine.add(part(new THREE.BoxGeometry(0.07, 0.055, 0.02), M.buckle, { y: 0.06, z: -0.17, outline: false }));
+  // A stained leather apron over the front, and a neckerchief in the crew colour.
+  {
+    const apron = part(geo('apron', () => new THREE.CylinderGeometry(0.225, 0.245, 0.62, 18, 1, true, Math.PI * 0.62, Math.PI * 0.76)), M.apron, { y: 0.06, sz: 0.84 });
+    apron.children[0].material = M.apron.clone();
+    apron.children[0].material.side = THREE.DoubleSide;
+    J.spine.add(apron);
+    const kerchief = part(geo('kerchief', () => new THREE.TorusGeometry(0.1, 0.038, 8, 20)), M.crew, { y: 0.5, sz: 0.9 });
+    kerchief.rotation.x = Math.PI / 2;
+    J.spine.add(kerchief);
+    J.spine.add(part(geo('knot', () => new THREE.ConeGeometry(0.06, 0.12, 4)), M.crewDark, { y: 0.42, z: -0.12, sz: 0.4 }));
+  }
 
   // Arms.
   for (const side of [-1, 1]) {
@@ -168,7 +196,9 @@ function buildBody(color, seed) {
   J.neck = pivot(J.spine, 0, 0.5, 0);
   J.neck.add(part(capsule(0.07, 0.04), M.skin, { y: 0.03 }));
   J.head = pivot(J.neck, 0, 0.06, 0);
-  const H = J.head;
+  const H = new THREE.Group();
+  H.scale.setScalar(0.86); // a less toy-like head
+  J.head.add(H);
   const R = 0.27;
   const cy = R * 0.92; // head centre
   H.add(part(sphere(R, 32, 24), M.skin, { y: cy }));
@@ -185,10 +215,10 @@ function buildBody(color, seed) {
     const eye = new THREE.Group();
     eye.position.set(side * 0.097, 0, -0.232);
     eye.rotation.y = side * -0.3;
-    eye.scale.setScalar(1.15);
+    eye.scale.setScalar(0.85);
     eye.add(part(sphere(0.066, 18, 14), M.white, { sy: 1.3, sz: 0.55 }));
-    eye.add(part(sphere(0.04, 14, 12), M.ink, { z: -0.026, y: -0.006, sy: 1.2, sz: 0.5, outline: false }));
-    eye.add(part(sphere(0.013, 8, 6), M.white, { x: 0.012, y: 0.018, z: -0.048, outline: false }));
+    eye.add(part(sphere(0.028, 14, 12), M.ink, { z: -0.03, y: -0.006, sy: 1.15, sz: 0.5, outline: false }));
+    eye.add(part(sphere(0.008, 8, 6), M.glint, { x: 0.01, y: 0.012, z: -0.046, outline: false }));
     eyes.add(eye);
     const brow = part(capsule(0.013, 0.07), M.hair, { x: side * 0.1, y: cy + 0.05, z: -0.252, outline: false });
     brow.rotation.z = Math.PI / 2 + side * 0.12;
@@ -213,15 +243,15 @@ function buildBody(color, seed) {
   const capY = cy + 0.07;
   const capSy = 0.85;
   const dome = geo('capDome', () => new THREE.SphereGeometry(capR, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2));
-  H.add(part(dome, M.suit, { y: capY, sy: capSy }));
-  const brim = part(geo('brim', () => new THREE.CylinderGeometry(0.15, 0.16, 0.024, 28)), M.suitDark, {
+  H.add(part(dome, M.crew, { y: capY, sy: capSy }));
+  const brim = part(geo('brim', () => new THREE.CylinderGeometry(0.15, 0.16, 0.024, 28)), M.crewDark, {
     y: capY + 0.02,
     z: -0.2,
     sz: 0.95,
   });
   brim.rotation.x = 0.5; // tipped up so the eyes show from behind and above
   H.add(brim);
-  H.add(part(sphere(0.028, 10, 8), M.suitDark, { y: capY + capR * capSy }));
+  H.add(part(sphere(0.028, 10, 8), M.crewDark, { y: capY + capR * capSy }));
 
   // Lab goggles strapped around the cap.
   const gy = 0.09; // height above the cap rim

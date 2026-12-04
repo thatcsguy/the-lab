@@ -19,7 +19,7 @@ import { slotLocal } from '/shared/filing/cabinet.js';
 const UP = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-export const LOOSE_MUL = 2.2;
+export const LOOSE_MUL = 1.8;
 
 // Per shape: body radius (for lying down), neck base/top heights, label spot.
 export const SHAPE = [
@@ -42,7 +42,7 @@ function neckTops(shape, necks) {
 
 function glassKit(shape, necks) {
   const k = new Kit({ grade: false }); // white, tinted per instance
-  const G = '#e6f7ff';
+  const G = '#9fae98'; // old green bottle glass
   if (shape === 0) {
     k.sphere(0.085, G, { y: 0.085 }, 16, 12);
     k.cyl(0.04, 0.04, 0.01, G, {}, 12);
@@ -52,7 +52,7 @@ function glassKit(shape, necks) {
     k.box(0.13, 0.15, 0.13, G, {});
     k.cyl(0.04, 0.065, 0.025, G, { y: 0.15 }, 4);
   } else {
-    k.box(0.12, 0.03, 0.1, '#9a6a3f', {}); // a little wooden foot
+    k.box(0.12, 0.03, 0.1, '#5a3e26', {}); // a little wooden foot
     k.cyl(0.042, 0.042, 0.2, G, { y: 0.03 }, 12);
     k.sphere(0.042, G, { y: 0.03 }, 12, 6);
   }
@@ -67,9 +67,13 @@ function glassKit(shape, necks) {
 
 function stopperKit(shape, necks) {
   const k = new Kit({ grade: false }); // white, tinted per instance
+  // A cork, dipped in sealing wax of the stopper's colour: a flat seal on top,
+  // a drip round the neck (no bulbs: the colour and the count carry it).
   for (const [x, y, t] of neckTops(shape, necks)) {
-    k.cyl(0.027, 0.021, 0.034, '#ffffff', { x, y: y - 0.012, rz: t }, 10);
-    k.sphere(0.024, '#ffffff', { x: x - Math.sin(t) * 0.03, y: y + 0.03, rz: t }, 10, 8);
+    const up = (d) => ({ x: x - Math.sin(t) * d, y: y + Math.cos(t) * d, rz: t });
+    k.cyl(0.024, 0.02, 0.03, '#a89a86', { ...up(-0.012) }, 10);
+    k.cyl(0.03, 0.028, 0.016, '#ffffff', { ...up(0.016) }, 12);
+    k.torus(0.022, 0.007, '#d8d0c4', { ...up(-0.004), rx: Math.PI / 2, order: 'ZYX' }, Math.PI * 2, 12);
   }
   return k;
 }
@@ -165,7 +169,7 @@ export function buildItems(scene, filing, { anchorOf }) {
     g.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(c);
   })();
-  const focusMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const focusMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex, color: 0xd09050, opacity: 0.6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); // warm, never white
   focusMesh.visible = false;
   focusMesh.renderOrder = 1;
   scene.add(focusMesh);
@@ -218,8 +222,9 @@ export function buildItems(scene, filing, { anchorOf }) {
       if (!anchor) return false;
       anchor.updateWorldMatrix(true, false);
       anchor.matrixWorld.decompose(tp, tq, sv);
-      // Hold it by the middle, not the base.
-      tp.y -= 0.12 * it.scale * LOOSE_MUL;
+      // Hold it low, by the middle, a little out from the chest so it clears the face.
+      tp.y -= 0.12 * it.scale * LOOSE_MUL + 0.16;
+      tp.add(sv.set(0, 0, -0.1).applyQuaternion(tq));
       return true;
     }
     const c = BUILT.cabinets[st[1]];

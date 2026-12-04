@@ -844,8 +844,13 @@ function clearCamera(from, to) {
 
 function updateCamera(dt) {
   if (dev.overview) {
-    camera.position.set(0, 78, 34);
-    camera.lookAt(0, 0, 2);
+    // Straight down (a hair off, north up), the whole hall with a 5% margin.
+    const t = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const cx = (ROOM.minX + ROOM.maxX) / 2;
+    const cz = (ROOM.minZ + ROOM.maxZ) / 2;
+    const h = Math.max(((ROOM.maxX - ROOM.minX) / 2) * 1.05 / (t * camera.aspect), ((ROOM.maxZ - ROOM.minZ) / 2) * 1.05 / t);
+    camera.position.set(cx, h, cz + h * 0.03);
+    camera.lookAt(cx, 0, cz);
     return;
   }
   const { camYaw, camPitch, distance } = controls;
@@ -1035,6 +1040,19 @@ function frame() {
     lib.room.update(dt);
   }
   lab.monster.timeScale = ui.timeScale; // dev slow motion covers the finale too
+  {
+    // Once it is awake, the creature looks at whoever is nearest.
+    let best = me;
+    let bd = Infinity;
+    for (const p of [me, ...[...remotes.values()].map((r) => r.avatar?.root?.position).filter(Boolean)]) {
+      const d = Math.hypot(p.x - lab.monster.root.position.x, p.z - lab.monster.root.position.z);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    lab.monster.watch(best.x, best.z);
+  }
   lab.update(t, dt, camera.position);
   updateCamera(dt);
   if (lib) {

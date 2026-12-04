@@ -1,8 +1,8 @@
 // Patch Panel, in the world. Plugs sit in sockets on the cabinet's pegboard,
 // joined by thin cables. Click a plug to pull it out, click another to swap
-// them. Every cable is the same plain cotton; one that crosses another runs
-// hot (orange, hotter still with two or more) and sparks at the crossing. The
-// board is clean when none cross.
+// them. Every cable is the same plain cotton, always; where two cross, the
+// crossing sparks, glows and scorches the board behind it, and the load gauge
+// climbs. The board is clean when none cross.
 // Swaps show at once and are confirmed by the server.
 //
 // Cables hang with a slight sag, all with the same curvature, so the drawn
@@ -22,10 +22,8 @@ const PLUG_LEN = 0.035;
 const PULL = 0.05;
 const HIT_R = 40; // board units (~4.5 cm)
 const PLUG_R = 0.018;
-// Heat, one hue: cold cotton, then running hot, then glowing.
+// One colour for every cable, crossed or not (heat shows at the crossing itself).
 const OK = new THREE.Color(CABLE);
-const WARM = new THREE.Color('#c8642a'); // exactly one crossing
-const BAD = new THREE.Color('#ff8a3a'); // two or more
 const WHITE = new THREE.Color('#ffffff');
 const CABLE_R = 0.0035; // half the old thickness
 const INK_W = 0.0016;
@@ -64,6 +62,23 @@ function sparkTexture() {
   sparkTex = new THREE.CanvasTexture(c);
   sparkTex.colorSpace = THREE.SRGBColorSpace;
   return sparkTex;
+}
+// A soft radial blob (white), for the heat glow and, tinted dark, the scorch.
+let blobTex = null;
+function blobTexture() {
+  if (blobTex) return blobTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.4, 'rgba(255,255,255,0.55)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  blobTex = new THREE.CanvasTexture(c);
+  blobTex.colorSpace = THREE.SRGBColorSpace;
+  return blobTex;
 }
 
 // How many other cables each cable crosses, and the crossing pairs.
@@ -259,22 +274,30 @@ export default {
     const sparkMat = new THREE.SpriteMaterial({ map: sparkTexture(), transparent: true, depthWrite: false });
     sparkMat.userData.shared = true; // disposed in destroy(), keeping the cached texture
     const sparks = [];
+    // Each crossing also glows hot and leaves a scorch on the board behind it.
+    const heatMat = new THREE.SpriteMaterial({ map: blobTexture(), color: 0xff7a2a, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending });
+    const scorchMat = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.75, depthWrite: false });
+    heatMat.userData.shared = scorchMat.userData.shared = true;
+    const scorchGeo = new THREE.PlaneGeometry(1, 1);
+    const heats = [];
     const sparkGroup = new THREE.Group();
     group.add(sparkGroup);
 
     // Load gauge, bottom left: an analog needle, green (clean) on the left, red on the right.
     const gauge = new THREE.Group();
     gauge.position.set(-0.3, 0.895, FACE_Z + 0.004);
-    const face = inked(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.006, 28).rotateX(Math.PI / 2), toon('#f4efe2')));
+    const face = inked(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.006, 28).rotateX(Math.PI / 2), toon('#cbbf9e')));
     const deg = Math.PI / 180;
-    const green = new THREE.Mesh(new THREE.CircleGeometry(0.04, 8, 135 * deg, 30 * deg), new THREE.MeshBasicMaterial({ color: '#5fd35f' }));
-    const red = new THREE.Mesh(new THREE.CircleGeometry(0.04, 8, 15 * deg, 30 * deg), new THREE.MeshBasicMaterial({ color: '#ff4d5e' }));
+    const green = new THREE.Mesh(new THREE.CircleGeometry(0.04, 8, 135 * deg, 30 * deg), new THREE.MeshBasicMaterial({ color: '#5e7a46' }));
+    const red = new THREE.Mesh(new THREE.CircleGeometry(0.04, 8, 15 * deg, 30 * deg), new THREE.MeshBasicMaterial({ color: '#9a3328' }));
     green.position.z = red.position.z = 0.0035;
     const needle = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.036, 0.002).translate(0, 0.016, 0), new THREE.MeshBasicMaterial({ color: '#16211d' }));
     needle.position.z = 0.0045;
     const hub = new THREE.Mesh(new THREE.CircleGeometry(0.006, 12), new THREE.MeshBasicMaterial({ color: '#16211d' }));
     hub.position.z = 0.005;
-    gauge.add(face, green, red, needle, hub);
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.005, 6, 28), toon(BRASS));
+    bezel.position.z = 0.003;
+    gauge.add(face, bezel, green, red, needle, hub);
     group.add(gauge);
     const load = (n) => n / Math.max(view.start ?? n, n, 1);
     let needleAng = -60 + 120 * load(heat.n);
@@ -407,14 +430,13 @@ export default {
           rebuild(C);
         }
         const mine = !focus.size || focus.has(a) || focus.has(b);
-        const n = heat.count[i];
         // Solved: a flash runs across the board and every cable is left cold.
         const waved = wave != null && (done || clock - wave > ((plugs[a].pos.x + plugs[b].pos.x) / 2 / 720) * 400);
         if (waved && !C.waved) {
           C.waved = true;
           C.flash = 0.8;
         }
-        C.mat.color.copy(waved || n === 0 ? OK : n === 1 ? WARM : BAD);
+        C.mat.color.copy(OK);
         if (C.flash > 0) {
           C.mat.color.lerp(WHITE, C.flash);
           C.flash = Math.max(0, C.flash - dt / 0.18);
@@ -447,9 +469,23 @@ export default {
           const flare = born != null && clock - born < 150 ? 2 - (clock - born) / 150 : 1;
           const flick = 0.85 + 0.15 * Math.sin(clock / 45 + i * 7 + j * 3);
           s.scale.setScalar((quiet ? 0.02 : isMine ? 0.05 : 0.038) * flick * flare); // small enough to see the cables through
+          let h = heats[used - 1];
+          if (!h) {
+            h = { glow: new THREE.Sprite(heatMat), scorch: new THREE.Mesh(scorchGeo, scorchMat) };
+            h.glow.renderOrder = 9;
+            h.scorch.renderOrder = -1;
+            heats.push(h);
+            sparkGroup.add(h.glow, h.scorch);
+          }
+          h.glow.visible = h.scorch.visible = true;
+          h.glow.position.copy(toLocal(p, FACE_Z + 0.02 + LIFT));
+          h.glow.scale.setScalar((quiet ? 0.05 : 0.085) * (0.8 + 0.2 * Math.sin(clock / 70 + i * 3 + j)) * flare);
+          h.scorch.position.copy(toLocal(p, FACE_Z + 0.0008));
+          h.scorch.scale.setScalar(0.075);
         }
       }
       for (let k = used; k < sparks.length; k++) sparks[k].visible = false;
+      for (let k = used; k < heats.length; k++) heats[k].glow.visible = heats[k].scorch.visible = false;
       // Gauge needle: a damped spring towards the current load.
       const target = wave != null ? -60 : -60 + 120 * load(heat.n);
       needleAng += (target + needleKick - needleAng) * (1 - Math.exp(-dt * 10));
@@ -519,6 +555,9 @@ export default {
       },
       destroy() {
         sparkMat.dispose();
+        heatMat.dispose();
+        scorchMat.dispose();
+        scorchGeo.dispose();
       },
     };
   },

@@ -5,15 +5,17 @@ import * as THREE from 'three';
 import { ROOM, FURNITURE, BUILT, LAYOUT } from '/shared/lab-layout.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
-import { PALETTE } from '/shared/puzzles/palette.js';
 import { rng, hashString } from '/shared/rng.js';
-import { buildMonster } from './monster.js';
+import { buildMonster, JOB_ICON } from './monster.js';
+import { drawIcon } from './book-art.js';
 import { CABLE } from './props.js';
 
-const C = PALETTE.map((p) => p.hex);
+// Jars and bottles on the clutter shelves: the Reading Room's dusty apothecary
+// tones, not the puzzle palette.
+const C = ['#6a2a24', '#2e3f5a', '#7a6a3a', '#3a4a2e', '#4a2e44', '#7a4a2a', '#5a5248', '#2e4a44'];
 // Fog runs from near to far; the background is the fog colour.
 const DIRTY = { bg: new THREE.Color('#07080a'), hemi: 0.55 };
-const CLEAN = { bg: new THREE.Color('#12161c'), hemi: 0.95 };
+const CLEAN = { bg: new THREE.Color('#10131a'), hemi: 0.7 };
 const FOG = { near: 14, far: 62 };
 const CANDLE = 0xffa860;
 
@@ -61,7 +63,7 @@ export function buildLab() {
   animated.push((t) => {
     for (const c of candleLights) {
       const f = Math.sin(t * 7.3 + c.ph) * 0.04 + Math.sin(t * 13.1 + c.ph * 2.3) * 0.025 + Math.sin(t * 2.1 + c.ph) * 0.015;
-      c.l.intensity = 22 * (1 + f);
+      c.l.intensity = 22 * (1 + f) * (monster ? monster.hallDim : 1);
     }
   });
 
@@ -85,7 +87,10 @@ export function buildLab() {
   }
 
   // ---- Ceiling and outer walls -----------------------------------------------
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshToonMaterial({ color: 0x16130f, gradientMap }));
+  // Oak boards between the beams, sooty, not a black void.
+  const plankTex = ceilingTexture();
+  plankTex.repeat.set(W / 4, D / 4);
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshToonMaterial({ color: '#7a6450', map: plankTex, gradientMap }));
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(cx, ROOM.height, cz);
   scene.add(ceiling);
@@ -218,18 +223,28 @@ export function buildLab() {
       flames.push([px, CH_Y + 0.05 + h + 0.035, pz]);
     }
   }
-  // Caged bulbs on a grid: the circuit lamps (they used to be strip panels).
+  // Iron gas lanterns on chains, few and far between: the circuit lamps.
   const panelPos = [];
-  for (let x = ROOM.minX + 5; x < ROOM.maxX - 2; x += 7) for (let z = ROOM.minZ + 4; z < ROOM.maxZ - 2; z += 6) panelPos.push([x, z]);
-  const BULB_Y = ROOM.height - 0.62;
+  for (let x = ROOM.minX + 6; x < ROOM.maxX - 3; x += 12.5) for (let z = ROOM.minZ + 6; z < ROOM.maxZ - 3; z += 10) {
+    const P = LAYOUT.landmarks.monster?.pad;
+    if (P && Math.abs(x - P.x) < P.w / 2 + 1 && Math.abs(z - P.z) < P.d / 2 + 1) continue; // keep the slab a cold island
+    panelPos.push([x, z]);
+  }
+  const BULB_Y = ROOM.height - 1.1;
+  const IRN = '#1f2023';
   for (const [x, z] of panelPos) {
-    over.cyl(0.008, 0.008, ROOM.height - BULB_Y - 0.1, '#1c1d20', { x, y: BULB_Y + 0.1, z }, 4);
-    over.cyl(0.05, 0.07, 0.07, '#2b2d31', { x, y: BULB_Y + 0.07, z }, 10);
-    over.torus(0.085, 0.006, '#2b2d31', { x, y: BULB_Y - 0.02, z, rx: Math.PI / 2 }, Math.PI * 2, 12);
+    // Chain.
+    const top = ROOM.height - 0.05;
+    for (let y = BULB_Y + 0.28, k = 0; y < top; y += 0.075, k++) over.torus(0.022, 0.006, IRN, { x, y, z, ry: k % 2 ? Math.PI / 2 : 0 }, Math.PI * 2, 8);
+    // Cap, frame, base.
+    over.cyl(0.02, 0.13, 0.12, IRN, { x, y: BULB_Y + 0.14, z }, 4);
+    over.cyl(0.13, 0.13, 0.02, IRN, { x, y: BULB_Y + 0.12, z }, 4);
     for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.4;
-      over.box(0.008, 0.2, 0.008, '#2b2d31', { x: x + Math.cos(a) * 0.08, y: BULB_Y - 0.12, z: z + Math.sin(a) * 0.08 });
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      over.box(0.014, 0.26, 0.014, IRN, { x: x + Math.cos(a) * 0.085, y: BULB_Y - 0.14, z: z + Math.sin(a) * 0.085 });
     }
+    over.cyl(0.12, 0.08, 0.04, IRN, { x, y: BULB_Y - 0.16, z }, 4);
+    over.sphere(0.025, IRN, { x, y: BULB_Y - 0.19, z }, 6, 4);
   }
   const overGeo = over.build();
   const overMesh = new THREE.Mesh(overGeo, toonVC);
@@ -255,14 +270,15 @@ export function buildLab() {
       overhead.push(h);
     }
   }
-  const panels = new THREE.InstancedMesh(new THREE.SphereGeometry(0.065, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), panelPos.length);
+  // The glowing mantle inside each lantern (and the glass round it).
+  const panels = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 10, 8).scale(1, 1.5, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }), panelPos.length);
   const m4 = new THREE.Matrix4();
-  const PANEL_ON = new THREE.Color('#ffd9a0');
-  const PANEL_DEAD = new THREE.Color('#2a2622');
+  const PANEL_ON = new THREE.Color('#e8a860');
+  const PANEL_DEAD = new THREE.Color('#0d0c0b');
   const pc = new THREE.Color();
   const WHITE = new THREE.Color(1, 1, 1);
   panelPos.forEach(([x, z], i) => {
-    panels.setMatrixAt(i, m4.makeTranslation(x, BULB_Y - 0.1, z));
+    panels.setMatrixAt(i, m4.makeTranslation(x, BULB_Y - 0.03, z));
     panels.setColorAt(i, PANEL_ON);
   });
   scene.add(panels);
@@ -520,7 +536,7 @@ const FURN = {
       hot.setRGB(1, 0.62 + fl * 0.1, 0.3);
       glow.material.color.copy(cold).lerp(hot, L);
       ring.material.color.copy(ringCold).lerp(ringHot, L * (0.85 + 0.15 * fl));
-      cone.material.opacity = 0.16 * L * fl;
+      cone.material.opacity = 0.06 * L * fl;
       floor.material.opacity = 0.3 * L;
       cone.visible = floor.visible = L > 0.01;
       embers.visible = L > 0.3;
@@ -755,7 +771,7 @@ const DECOR = {
     }
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0x2a2a26 });
     const bulbGeo = new THREE.CircleGeometry(0.46, 20).rotateX(Math.PI / 2);
-    const coneMat = new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0xfff1c9, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const coneMat = new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0xffc98a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const coneH = yb - 0.42;
     const coneGeo = new THREE.CylinderGeometry(0.48, 1.7, coneH, 24, 1, true).translate(0, -coneH / 2, 0);
     const cones = [];
@@ -778,13 +794,13 @@ const DECOR = {
     light.position.set(d.x, yb - 1.2, d.z);
     scene.add(light);
     const dark = new THREE.Color('#2a2a26');
-    const lit = new THREE.Color('#fffbe8');
+    const lit = new THREE.Color('#f0d8a8');
     powerFlash(scene, animated, P, d.x, yb - 0.6, d.z, 0xfff1c9, 9);
     animated.push(() => {
       const L = P.level;
       bulbMat.color.copy(dark).lerp(lit, L);
-      coneMat.opacity = 0.12 * L;
-      pool.material.opacity = 0.3 * L;
+      coneMat.opacity = 0.035 * L;
+      pool.material.opacity = 0.16 * L;
       light.intensity = 16 * L * (1 + 2 * (P.flash ?? 0));
       const vis = L > 0.01;
       pool.visible = vis;
@@ -810,21 +826,21 @@ const DECOR = {
     for (let i = 0; i < 9; i++) k.box(0.05, 0.04, 0.5, WOOD, { x: d.x + R + 0.12, y: 0.3 + i * 0.3, z: d.z });
     k.disc(2.2, '#2f4a2a', { x: d.x - 0.6, y: 0.009, z: d.z + 1.2, sx: 1.3 });
     // Bubbling surface.
-    const goo = new THREE.Mesh(new THREE.CircleGeometry(R - 0.05, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7cff6b }));
+    const goo = new THREE.Mesh(new THREE.CircleGeometry(R - 0.05, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5d7a3a }));
     goo.position.set(d.x, 2.66, d.z);
     scene.add(goo);
     const bubbles = [];
-    const bMat = new THREE.MeshBasicMaterial({ color: 0xb8ff9e });
+    const bMat = new THREE.MeshBasicMaterial({ color: 0x7e9a5a });
     for (let i = 0; i < 7; i++) {
       const b = new THREE.Mesh(new THREE.SphereGeometry(0.12 + (i % 3) * 0.05, 10, 8), bMat);
       scene.add(b);
       bubbles.push({ b, a: i * 0.9, r: 0.3 + (i % 3) * 0.35, ph: i * 0.37 });
     }
-    const light = new THREE.PointLight(0x7cff6b, 0, 9, 1.4);
+    const light = new THREE.PointLight(0x9aba6a, 0, 9, 1.4);
     light.position.set(d.x, 3.3, d.z);
     scene.add(light);
     // Powered: bright goo, bubbles, a green glow over the rim and on the floor.
-    const halo = additiveDisc(7.5, 0x7cff6b);
+    const halo = additiveDisc(7.5, 0x6a8a44);
     halo.position.set(d.x, 0.03, d.z);
     scene.add(halo);
     // The rim and the pipe bands glow with the goo.
@@ -842,15 +858,16 @@ const DECOR = {
         scene.add(band);
       }
     }
-    powerFlash(scene, animated, P, d.x, 3.0, d.z, 0x7cff6b, 7);
+    powerFlash(scene, animated, P, d.x, 3.0, d.z, 0x9aba6a, 7);
+    // Sickly, dull: a third of the old neon.
     const dead = new THREE.Color('#151a13');
-    const live = new THREE.Color('#7cff6b');
+    const live = new THREE.Color('#5d7a3a');
     animated.push((t) => {
       const L = P.level;
       goo.material.color.copy(dead).lerp(live, L);
-      glowMat.color.set(0x1e2a1c).lerp(live, L * (0.85 + 0.15 * Math.sin(t * 3)));
-      light.intensity = 10 * L * (0.9 + 0.1 * Math.sin(t * 3)) * (1 + 2.5 * (P.flash ?? 0));
-      halo.material.opacity = 0.55 * L;
+      glowMat.color.set(0x1e2a1c).lerp(live, L * 0.6 * (0.85 + 0.15 * Math.sin(t * 3)));
+      light.intensity = 3.5 * L * (0.9 + 0.1 * Math.sin(t * 3)) * (1 + 2.5 * (P.flash ?? 0));
+      halo.material.opacity = 0.2 * L;
       halo.visible = L > 0.01;
       for (const o of bubbles) {
         const k = (t * 0.6 + o.ph) % 1;
@@ -894,7 +911,7 @@ const DECOR = {
       }
     }
     scene.add(dots);
-    const cols = ['#5be37a', '#5be37a', '#ffc93c', '#4fa8ff', '#1d2733'].map((c) => new THREE.Color(c));
+    const cols = ['#c98a3c', '#c98a3c', '#e0b060', '#7f98c8', '#1d2733'].map((c) => new THREE.Color(c));
     const dark = new THREE.Color('#07090b');
     const standby = new THREE.Color('#7a1d18');
     const c = new THREE.Color();
@@ -912,11 +929,11 @@ const DECOR = {
     let last = -1;
     animated.push((t) => {
       const L = P.level;
-      halo.material.opacity = 0.65 * L;
+      halo.material.opacity = 0.22 * L;
       halo.visible = crown.visible = scan.visible = L > 0.01;
-      crown.material.opacity = 0.9 * L;
+      crown.material.opacity = 0.35 * L;
       scan.position.set(d.x, 0.35 + (0.5 + 0.5 * Math.sin(t * 1.3)) * (H - 1.0), d.z);
-      scan.material.opacity = 0.75 * L;
+      scan.material.opacity = 0.2 * L;
       const tick = Math.floor(t * 6);
       if (tick === last && L === P.drawn) return;
       last = tick;
@@ -1641,6 +1658,46 @@ function wallArt(scene) {
 // Two decals per window: the moonlit glass with its tracery in silhouette
 // (unlit), and the stone surround (lit like the wall). Returns the light
 // shafts, which hide in the overview.
+// Ceiling boards: 4 x 4 m of dark planks with joints and soot.
+function ceilingTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const r = rng(4242);
+  const n = 12;
+  const h = 256 / n;
+  for (let i = 0; i < n; i++) {
+    const v = 52 + Math.floor(r() * 22);
+    g.fillStyle = `rgb(${v},${Math.floor(v * 0.78)},${Math.floor(v * 0.6)})`;
+    g.fillRect(0, i * h, 256, h);
+    // Grain.
+    for (let k = 0; k < 6; k++) {
+      g.fillStyle = `rgba(20,12,6,${0.08 + r() * 0.1})`;
+      g.fillRect(0, i * h + r() * h, 256, 1);
+    }
+    // A butt joint somewhere along the board.
+    g.fillStyle = 'rgba(10,6,3,0.8)';
+    g.fillRect(Math.floor(r() * 256), i * h, 2, h);
+    g.fillStyle = 'rgba(8,5,2,0.9)';
+    g.fillRect(0, i * h, 256, 2);
+  }
+  // Soot.
+  for (let k = 0; k < 20; k++) {
+    const x = r() * 256;
+    const y = r() * 256;
+    const grd = g.createRadialGradient(x, y, 0, x, y, 30 + r() * 50);
+    grd.addColorStop(0, 'rgba(0,0,0,0.35)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 256, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 function gothicWindows(scene) {
   const WW = 1.5;
   const WH = 2.1;
@@ -1801,19 +1858,50 @@ function gothicWindows(scene) {
     spots.push({ x: minX + 0.02, z, ry: Math.PI / 2, side: 'W' });
     spots.push({ x: maxX - 0.02, z: z + 3, ry: -Math.PI / 2, side: 'E' });
   }
+  // A deep reveal: a stone surround the shape of the arch stands 0.32 m out of
+  // the wall in front of the glass, over a sill.
+  const DEPTH = 0.32;
+  const revealGeo = (() => {
+    const m = 14 / PX;
+    const w = WW - 2 * m;
+    const rad = w;
+    const x0 = -WW / 2 + m;
+    const x1 = WW / 2 - m;
+    const spring = -WH / 2 + (WH - m - rad * 0.866);
+    const sh = new THREE.Shape();
+    sh.moveTo(x0, -WH / 2 + m * 0.5);
+    sh.lineTo(x1, -WH / 2 + m * 0.5);
+    sh.lineTo(x1, spring);
+    sh.absarc(x0, spring, rad, 0, Math.PI / 3, false);
+    sh.absarc(x1, spring, rad, (Math.PI * 2) / 3, Math.PI, false);
+    sh.lineTo(x0, -WH / 2 + m * 0.5);
+    return new THREE.ExtrudeGeometry(sh, { depth: DEPTH, bevelEnabled: false, curveSegments: 10 });
+  })();
+  const revealMats = [new THREE.MeshBasicMaterial({ visible: false }), new THREE.MeshToonMaterial({ color: '#34343a', gradientMap, side: THREE.DoubleSide })];
+  const sillGeo = new THREE.BoxGeometry(WW + 0.2, 0.1, 0.22);
+  const sillMat = new THREE.MeshToonMaterial({ color: '#4a4a4e', gradientMap });
   for (const sp of spots) {
+    const dir = new THREE.Vector3(Math.sin(sp.ry), 0, Math.cos(sp.ry)); // into the room
+    const rv = new THREE.Mesh(revealGeo, revealMats);
+    rv.position.set(sp.x, Y, sp.z);
+    rv.rotation.y = sp.ry;
+    scene.add(rv);
+    const sill = new THREE.Mesh(sillGeo, sillMat);
+    sill.position.set(sp.x + dir.x * (DEPTH + 0.02), Y - WH / 2 - 0.02, sp.z + dir.z * (DEPTH + 0.02));
+    sill.rotation.y = sp.ry;
+    scene.add(sill);
     const gm = new THREE.Mesh(quad, glassMat);
     gm.position.set(sp.x, Y, sp.z);
     gm.rotation.y = sp.ry;
     scene.add(gm);
     const fm = new THREE.Mesh(quad, frameMat);
-    fm.position.set(sp.x + Math.sin(sp.ry) * 0.012, Y, sp.z + Math.cos(sp.ry) * 0.012);
+    fm.position.set(sp.x + dir.x * (DEPTH + 0.005), Y, sp.z + dir.z * (DEPTH + 0.005));
     fm.rotation.y = sp.ry;
     scene.add(fm);
   }
   // Moonlight: six faint shafts from north and west windows, slanting in and down.
   const shafts = [];
-  const shaftMat = new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0x8fa8d8, transparent: true, opacity: 0.075, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const shaftMat = new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0x8fa8d8, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
   const patchMat = new THREE.MeshBasicMaterial({ map: poolTexture(), color: 0x6c84b4, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false });
   const north = spots.filter((s) => s.side === 'N');
   const west = spots.filter((s) => s.side === 'W');
@@ -1823,7 +1911,7 @@ function gothicWindows(scene) {
     d.normalize();
     const top = new THREE.Vector3(sp.x + Math.sin(sp.ry) * 0.05, Y - 0.2, sp.z + Math.cos(sp.ry) * 0.05);
     const L = top.y / -d.y;
-    const g = new THREE.CylinderGeometry(0.62, 0.95, L, 8, 1, true);
+    const g = new THREE.CylinderGeometry(0.62, 1.5, L, 8, 1, true);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().negate()));
     const m = new THREE.Mesh(g, shaftMat);
     m.position.copy(top).addScaledVector(d, L / 2);
@@ -1833,7 +1921,7 @@ function gothicWindows(scene) {
     const end = top.clone().addScaledVector(d, L);
     const patch = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), patchMat);
     patch.position.set(end.x, 0.02, end.z);
-    patch.scale.set(2.2, 1, 3.2);
+    patch.scale.set(3.2, 1, 4.4);
     patch.rotation.y = Math.atan2(d.x, d.z);
     patch.renderOrder = -1;
     scene.add(patch);
@@ -2096,10 +2184,13 @@ function scoreboard(scene) {
       g.fillStyle = '#d8d4c8';
       g.font = `700 64px ${FONT}`;
       g.textBaseline = 'middle';
-      g.fillText('LAB CLEANLINESS', 40, 70);
+      // The experiment's charge, one row per Leyden jar on the rack.
+      g.font = `700 54px ${FONT}`;
+      g.fillText('THE EXPERIMENT', 40, 70);
       g.textAlign = 'right';
       g.fillStyle = '#c9b77a';
-      g.fillText(`${Math.round(p.total * 100)}%`, W - 40, 70);
+      g.font = `700 44px ${FONT}`;
+      g.fillText(`CHARGE ${Math.round(p.total * 100)}%`, W - 40, 70);
       g.textAlign = 'left';
       let y = 132;
       const rows = LAYOUT.jobs.filter((z) => p.jobs?.[z.id]).length;
@@ -2107,13 +2198,28 @@ function scoreboard(scene) {
       for (const z of LAYOUT.jobs) {
         const zp = p.jobs?.[z.id];
         if (!zp) continue;
-        g.fillStyle = z.color;
-        g.font = `700 36px ${FONT}`;
-        g.fillText(z.name, 40, y);
-        g.fillStyle = '#2c2e2c';
-        g.fillRect(380, y - 12, W - 610, 24);
-        g.fillStyle = z.color;
-        g.fillRect(380, y - 12, ((W - 610) * zp.solved) / Math.max(1, zp.count), 24);
+        if (JOB_ICON[z.id]) drawIcon(g, JOB_ICON[z.id], 58, y, 15, '#d8d4c8');
+        g.fillStyle = '#d8d4c8';
+        g.font = `700 34px ${FONT}`;
+        g.fillText(z.name, 84, y);
+        // A chalk outline of the jar's column, hatched in to its charge.
+        g.strokeStyle = 'rgba(216,212,200,0.7)';
+        g.lineWidth = 2;
+        g.strokeRect(380, y - 12, W - 610, 24);
+        const fw = ((W - 610) * zp.solved) / Math.max(1, zp.count);
+        g.save();
+        g.beginPath();
+        g.rect(382, y - 10, Math.max(0, fw - 4), 20);
+        g.clip();
+        g.strokeStyle = z.color;
+        g.lineWidth = 5;
+        for (let hx = 370; hx < 380 + fw + 30; hx += 9) {
+          g.beginPath();
+          g.moveTo(hx, y + 12);
+          g.lineTo(hx + 20, y - 12);
+          g.stroke();
+        }
+        g.restore();
         g.fillStyle = '#d8d4c8';
         g.textAlign = 'right';
         g.fillText(`${zp.solved}/${zp.count}`, W - 40, y);
