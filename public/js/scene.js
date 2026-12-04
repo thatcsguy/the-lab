@@ -144,6 +144,7 @@ export function buildLab() {
   const PANEL_ON = new THREE.Color(0xeafff4);
   const PANEL_DEAD = new THREE.Color('#3c4441');
   const pc = new THREE.Color();
+  const WHITE = new THREE.Color(1, 1, 1);
   panelPos.forEach(([x, z], i) => {
     panels.setMatrixAt(i, m4.makeTranslation(x, ROOM.height - 0.04, z));
     panels.setColorAt(i, PANEL_ON);
@@ -162,7 +163,7 @@ export function buildLab() {
     if (!panelLinks.length) return;
     for (const { i, P } of panelLinks) {
       pc.copy(PANEL_DEAD).lerp(PANEL_ON, P.level);
-      if (P.flash > 0) pc.lerp(new THREE.Color(1, 1, 1), P.flash);
+      if (P.flash > 0) pc.lerp(WHITE, P.flash);
       panels.setColorAt(i, pc);
     }
     panels.instanceColor.needsUpdate = true;
@@ -276,7 +277,7 @@ const FURN = {
     k.box(0.3, 0.2, 0.3, '#a77b45', { x: f.x + L / 2 + 0.3, z: f.z + f.d / 2 + 0.2, ry: 0.7, rz: 0.4 });
   },
   wall(k, f) {
-    k.box(f.w, f.h, f.d, '#c9d4ce', { x: f.x, z: f.z });
+    k.box(f.w, f.h, f.d, '#b2bfb8', { x: f.x, z: f.z }); // not too pale: fuse boxes hang on these
     k.box(f.w + 0.1, 0.12, f.d + 0.1, '#2c3a34', { x: f.x, y: f.h, z: f.z });
     k.box(f.w + 0.02, 0.35, f.d + 0.02, '#56655e', { x: f.x, z: f.z });
     k.box(f.w + 0.03, 0.1, f.d + 0.03, '#8fb3a5', { x: f.x, y: 1.55, z: f.z });
@@ -345,6 +346,25 @@ const FURN = {
     light.position.set(f.x, y - 0.6, f.z);
     scene.add(light);
     powerFlash(scene, animated, P, f.x, y - 0.3, f.z, 0xffb35a, 6);
+    // A heating coil wound round the hood: says "heat" from the side, cold
+    // grey until powered, glowing with the ring after.
+    const coil = [];
+    for (let k2 = 0; k2 <= 120; k2++) {
+      const u = k2 / 120;
+      const yy = y + 0.1 + u * 0.78;
+      const r = 1.6 - 1.1 * (yy - y) + 0.05;
+      const a = u * Math.PI * 2 * 3.5;
+      coil.push(new THREE.Vector3(f.x + Math.cos(a) * r, yy, f.z + Math.sin(a) * r));
+    }
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 240, 0.04, 6, false), ring.material));
+    // Embers rising toward it from the tables once it is hot.
+    const EMB = 36;
+    const embPos = new Float32Array(EMB * 3);
+    const embGeo = new THREE.BufferGeometry();
+    embGeo.setAttribute('position', new THREE.BufferAttribute(embPos, 3));
+    const embers = new THREE.Points(embGeo, new THREE.PointsMaterial({ map: poolTexture(), color: 0xffa040, size: 0.12, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    embers.frustumCulled = false;
+    scene.add(embers);
     const cold = new THREE.Color('#1d1a19');
     const hot = new THREE.Color();
     const ringCold = new THREE.Color('#2a2320');
@@ -359,6 +379,17 @@ const FURN = {
       cone.material.opacity = 0.16 * L * fl;
       floor.material.opacity = 0.3 * L;
       cone.visible = floor.visible = L > 0.01;
+      embers.visible = L > 0.3;
+      if (embers.visible) {
+        embers.material.opacity = L;
+        for (let e = 0; e < EMB; e++) {
+          const ph = (t * (0.18 + (e % 5) * 0.03) + e * 0.618) % 1;
+          const a = e * 2.39996 + ph * 1.5;
+          const r = 0.3 + ((e * 37) % 11) / 11 * 1.1;
+          embPos.set([f.x + Math.cos(a) * r, 1.0 + ph * (y - 1.1), f.z + Math.sin(a) * r], e * 3);
+        }
+        embGeo.attributes.position.needsUpdate = true;
+      }
     });
   },
   island(k, f) {
@@ -548,7 +579,8 @@ const DECOR = {
     pool.scale.set(d.w + 4, 1, d.d + 4);
     pool.position.set(d.x, 0.025, d.z);
     scene.add(pool);
-    const light = new THREE.PointLight(0xfff1d6, 0, 18, 1.1);
+    // Modest: the cones and the floor pool carry the look, a hot light would bleach the area.
+    const light = new THREE.PointLight(0xfff1d6, 0, 11, 1.6);
     light.position.set(d.x, yb - 1.2, d.z);
     scene.add(light);
     const dark = new THREE.Color('#2a2a26');
@@ -559,7 +591,7 @@ const DECOR = {
       bulbMat.color.copy(dark).lerp(lit, L);
       coneMat.opacity = 0.12 * L;
       pool.material.opacity = 0.3 * L;
-      light.intensity = 45 * L * (1 + 2 * (P.flash ?? 0));
+      light.intensity = 16 * L * (1 + 2 * (P.flash ?? 0));
       const vis = L > 0.01;
       pool.visible = vis;
       for (const c of cones) c.visible = vis;
@@ -593,21 +625,37 @@ const DECOR = {
       scene.add(b);
       bubbles.push({ b, a: i * 0.9, r: 0.3 + (i % 3) * 0.35, ph: i * 0.37 });
     }
-    const light = new THREE.PointLight(0x7cff6b, 14, 9, 1.4);
+    const light = new THREE.PointLight(0x7cff6b, 0, 9, 1.4);
     light.position.set(d.x, 3.3, d.z);
     scene.add(light);
     // Powered: bright goo, bubbles, a green glow over the rim and on the floor.
-    const halo = additiveDisc(5.5, 0x7cff6b);
+    const halo = additiveDisc(7.5, 0x7cff6b);
     halo.position.set(d.x, 0.03, d.z);
     scene.add(halo);
+    // The rim and the pipe bands glow with the goo.
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x1e2a1c });
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.06, 0.06, 8, 40).rotateX(Math.PI / 2), glowMat);
+    rim.position.set(d.x, 2.78, d.z);
+    scene.add(rim);
+    for (const [px, pz] of [
+      [0.6, 0.4],
+      [-0.5, -0.5],
+    ]) {
+      for (const y of [3.3, 4.1]) {
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.14, 12), glowMat);
+        band.position.set(d.x + px, y, d.z + pz);
+        scene.add(band);
+      }
+    }
     powerFlash(scene, animated, P, d.x, 3.0, d.z, 0x7cff6b, 7);
     const dead = new THREE.Color('#151a13');
     const live = new THREE.Color('#7cff6b');
     animated.push((t) => {
       const L = P.level;
       goo.material.color.copy(dead).lerp(live, L);
-      light.intensity = 18 * L * (0.9 + 0.1 * Math.sin(t * 3)) * (1 + 2.5 * (P.flash ?? 0));
-      halo.material.opacity = 0.35 * L;
+      glowMat.color.set(0x1e2a1c).lerp(live, L * (0.85 + 0.15 * Math.sin(t * 3)));
+      light.intensity = 10 * L * (0.9 + 0.1 * Math.sin(t * 3)) * (1 + 2.5 * (P.flash ?? 0));
+      halo.material.opacity = 0.55 * L;
       halo.visible = L > 0.01;
       for (const o of bubbles) {
         const k = (t * 0.6 + o.ph) % 1;
@@ -631,7 +679,7 @@ const DECOR = {
     ]) k.cyl(0.1, 0.1, ROOM.height - H, c, { x: d.x + px, y: H, z: d.z + pz }, 10);
     // Blinking light panels on all four faces.
     const lights = [];
-    const dots = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff }), 4 * 6 * 8);
+    const dots = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.11, 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff }), 4 * 6 * 8);
     let n = 0;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -656,19 +704,24 @@ const DECOR = {
     const standby = new THREE.Color('#7a1d18');
     const c = new THREE.Color();
     // Powered: the panels blink, a cold glow rings the floor and the top band.
-    const halo = additiveDisc(5, 0x4fa8ff);
+    const halo = additiveDisc(7.5, 0x4fa8ff);
     halo.position.set(d.x, 0.03, d.z);
     scene.add(halo);
-    const crown = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 1.9), new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    crown.position.set(d.x, H - 0.39, d.z);
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.3, 1.92), new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    crown.position.set(d.x, H - 0.4, d.z);
     scene.add(crown);
+    // A scanner bar sweeping up and down all four faces.
+    const scan = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.09, 1.95), new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    scene.add(scan);
     powerFlash(scene, animated, P, d.x, H * 0.6, d.z, 0x4fa8ff, 7);
     let last = -1;
     animated.push((t) => {
       const L = P.level;
-      halo.material.opacity = 0.4 * L;
-      halo.visible = crown.visible = L > 0.01;
-      crown.material.opacity = 0.5 * L;
+      halo.material.opacity = 0.65 * L;
+      halo.visible = crown.visible = scan.visible = L > 0.01;
+      crown.material.opacity = 0.9 * L;
+      scan.position.set(d.x, 0.35 + (0.5 + 0.5 * Math.sin(t * 1.3)) * (H - 1.0), d.z);
+      scan.material.opacity = 0.75 * L;
       const tick = Math.floor(t * 6);
       if (tick === last && L === P.drawn) return;
       last = tick;

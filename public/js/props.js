@@ -22,8 +22,9 @@ export const BEACON = {
   decanting: { x: 0.62, z: -0.3, y0: 0.95, top: 2.1 },
   patchpanel: { x: 0.32, z: -0.1, y0: 1.8, top: 2.15 },
   shards: { x: 0.6, z: -0.36, y0: 0.9, top: 1.65 },
-  fusebox: { x: 0.25, z: 0.0, y0: FUSE.normal.y0 + FUSE.normal.h, top: FUSE.normal.y0 + FUSE.normal.h + 0.14 },
-  fuseboxBig: { x: 0.38, z: 0.0, y0: FUSE.big.y0 + FUSE.big.h, top: FUSE.big.y0 + FUSE.big.h + 0.14 },
+  // fuse boxes: on the right shoulder of the cabinet, clear of the caged lamp above it
+  fusebox: { x: 0.36, z: 0.0, y0: FUSE.normal.y0 + FUSE.normal.h - 0.12, top: FUSE.normal.y0 + FUSE.normal.h + 0.02 },
+  fuseboxBig: { x: 0.54, z: 0.0, y0: FUSE.big.y0 + FUSE.big.h - 0.16, top: FUSE.big.y0 + FUSE.big.h + 0.02 },
 };
 
 // Which prop set a station uses: fuse boxes come in one prop per grid size,
@@ -242,6 +243,9 @@ export const FUSE_COL = {
   copper: '#b86a2e',
 };
 
+// The door is folded right back, a little toward you.
+const DOOR_RY = -2.98;
+
 // Grid size per tier.
 export const FUSE_N = { small: 3, medium: 4, large: 5, chaotic: 4 };
 
@@ -250,7 +254,10 @@ export function fuseDimsOf(big) {
   const wallZ = -D.d / 2 - FUSE.standoff;
   const boardZ = -D.d / 2 + 0.02 + 0.012; // front face of the inner board
   const lampY = big ? FUSE.lampY.big : FUSE.lampY.normal;
-  return { ...D, wallZ, boardZ, lampY, bulb: [0, lampY, wallZ + 0.17] };
+  // The door is a narrow leaf (a cartoon cabinet: nobody checks it would
+  // close), so folded back it fits in the eye view beside the board.
+  const doorW = big ? 0.52 : 0.36;
+  return { ...D, wallZ, boardZ, lampY, doorW, bulb: [0, lampY, wallZ + 0.17] };
 }
 
 // Grid geometry for an n x n panel. Every cell is a module: a raised plate
@@ -276,7 +283,7 @@ export function fuseGrid(big, n) {
     lamp: (i) => ({ x: cell(i).x, y: cell(i).y + p * 0.33 }),
     sw: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.22 }),
     plate: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.24, w: p * 0.4, h: p * 0.6 }),
-    flag: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.45, w: p * 0.26, h: p * 0.11 }),
+    flag: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.42, w: p * 0.36, h: p * 0.22 }), // the window a raised lever uncovers
     // Which cell a board point is in (or -1).
     at(x, y) {
       const c = Math.round((x - x0) / pitch);
@@ -383,10 +390,11 @@ export function fuseCabinetKit(big = false, { handle = false } = {}) {
   // Hinges and the door, swung right round to lie open against the wall. Its
   // inside, which faces you now, carries the rule as a big pictogram.
   for (const fy of [0.15, 0.85]) k.cyl(0.012, 0.012, 0.07, '#9aa5b1', { x: -w / 2, y: y0 + h * fy - 0.035, z: d / 2 }, 8);
-  k.at({ x: -w / 2, z: d / 2, ry: -3.02 }, (kk) => {
-    kk.box(w, h, 0.02, body, { x: w / 2, y: y0, z: 0.012 });
-    kk.box(w * 0.78, h * 0.62, 0.004, '#e8dfc2', { x: w / 2, y: y0 + h * 0.2, z: -0.0 });
-    kk.box(0.03, 0.12, 0.03, '#c8d0d6', { x: w - 0.06, y: y0 + h * 0.45, z: 0.035 });
+  const dw = D.doorW;
+  k.at({ x: -w / 2, z: d / 2, ry: DOOR_RY }, (kk) => {
+    kk.box(dw, h, 0.02, body, { x: dw / 2, y: y0, z: 0.012 });
+    kk.box(dw * 0.86, h * 0.62, 0.004, '#e8dfc2', { x: dw / 2, y: y0 + h * 0.2, z: -0.0 });
+    kk.box(0.03, 0.12, 0.03, '#c8d0d6', { x: dw - 0.05, y: y0 + h * 0.45, z: 0.035 });
   });
   // Conduit from the top of the box up the wall.
   const cr = big ? 0.05 : 0.025;
@@ -414,7 +422,7 @@ export function fusePictoKit(big) {
   const hh = big ? 0.085 : 0.07;
   const hy = y0 + h - (big ? 0.12 : 0.1);
   rulePicto(k, 0, hy + hh / 2, D.boardZ + 0.01, hh * 0.86, big);
-  k.at({ x: -w / 2, z: D.d / 2, ry: -3.02 }, (kk) => rulePicto(kk, w / 2, y0 + h * 0.51, -0.002, Math.min(w * 0.7, h * 0.56), big, -1));
+  k.at({ x: -w / 2, z: D.d / 2, ry: DOOR_RY }, (kk) => rulePicto(kk, D.doorW / 2, y0 + h * 0.51, -0.002, D.doorW * 0.76, big, -1));
   return k;
 }
 

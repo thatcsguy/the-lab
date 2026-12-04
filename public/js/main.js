@@ -125,6 +125,7 @@ const net = new Net({
     applyWorld(msg.world);
     if (msg.stations) {
       msg.stations.steps.forEach((step, idx) => stations.setStation(idx, step, 0));
+      for (const [idx, look] of msg.stations.looks ?? []) fuse.setLook(idx, look);
       for (const [idx, pid] of msg.stations.occ) {
         stations.setStation(idx, msg.stations.steps[idx], pid, colorOf(pid));
         workingAt.set(pid, idx);
@@ -172,7 +173,8 @@ const net = new Net({
     applyWorld(msg.patch);
   },
   st(msg) {
-    for (const [idx, step, occ] of msg.u) {
+    for (const [idx, step, occ, look] of msg.u) {
+      if (look !== undefined) fuse.setLook(idx, look);
       const prevOcc = stations.occ[idx];
       if (prevOcc && workingAt.get(prevOcc) === idx) workingAt.delete(prevOcc);
       if (occ) workingAt.set(occ, idx);

@@ -4,8 +4,9 @@
 //     the wall and a pool of light on the floor (no real lights per box);
 //   - a small pool of three real point lights that follow the fixed boxes
 //     nearest the camera, so the closest ones really light their corner;
-//   - the lamps on a fixed box's board burn for everyone (the stand-in prop
-//     only has dark ones), unless a live board is drawn there already;
+//   - the lamps on every box's board show their real state to everyone (the
+//     server sends a lit-lamp mask with its coarse station updates; the
+//     stand-in prop only has dark ones), unless a live board is drawn there;
 //   - chaotic boxes run a thick conduit, painted in the colour of the feature
 //     they power (megaVat, serverTower, kiln, workLights), up the wall, along
 //     the ceiling and into a junction box on that feature with a status lamp.
@@ -62,7 +63,7 @@ function sputter(t, seed) {
 export function buildFuseAreas({ scene, stations, lab }) {
   const list = STATIONS.filter((s) => s.mount === 'wall');
   const N = list.length;
-  if (!N) return { update() {} };
+  if (!N) return { update() {}, setLook() {} };
   const slot = new Map(list.map((s, i) => [s.idx, i]));
   const UP = new THREE.Vector3(0, 1, 0);
   const q = new THREE.Quaternion();
@@ -82,7 +83,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
     const tx = Math.cos(s.ry);
     const tz = -Math.sin(s.ry);
     let top = ROOM.height - 0.3;
-    let half = 1.8;
+    let half = 2.2;
     const wall = walls.find((f) => Math.abs(W.x - f.x) <= f.w / 2 + 0.06 && Math.abs(W.z - f.z) <= f.d / 2 + 0.06);
     if (wall) {
       top = wall.h - 0.02;
@@ -90,7 +91,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
       half = Math.min(half, ext[2] - ext[0], ext[1] - ext[2]);
     }
     const bottom = 0.6;
-    top = Math.min(top, D.lampY + 1.1);
+    top = Math.min(top, D.lampY + 1.4);
     const wash = new THREE.Matrix4().compose(at(0, (top + bottom) / 2, D.wallZ + 0.012), q.setFromAxisAngle(UP, s.ry), new THREE.Vector3(half * 2, top - bottom, 1));
     const pool = new THREE.Matrix4().compose(at(0, 0.022, D.d / 2 + 1.2), q.setFromAxisAngle(UP, s.ry), new THREE.Vector3(big ? 5.2 : 4.2, 1, big ? 4.2 : 3.4));
     const bulb = at(...D.bulb);
@@ -105,7 +106,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
       const L = G.lamp(k);
       lamps.push(at(L.x, L.y, G.boardZ + 0.009));
     }
-    return { s, big, D, M, wash, pool, bulb, lightAt, washK, lamps, lampR: G.pitch * 0.15, seed: ((s.idx * 0.6180339) % 1) * 10, on: 0, t0: null, solved: false, lampsOn: false };
+    return { s, big, D, M, wash, pool, bulb, lightAt, washK, lamps, lampR: G.pitch * 0.15, seed: ((s.idx * 0.6180339) % 1) * 10, on: 0, t0: null, solved: false, look: 0, shown: -1 };
   });
 
   // ---- Instanced layers -------------------------------------------------------
@@ -150,11 +151,13 @@ export function buildFuseAreas({ scene, stations, lab }) {
   const lampGlows = new THREE.Points(lampGlowGeo, new THREE.PointsMaterial({ size: 0.075, map: radial(0.5, 0.5, 0.5, 64), color: 0xc98a3a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   for (let k = 0; k < lampCount; k++) domes.setMatrixAt(k, ZERO);
   const boxQ = box.map((b) => new THREE.Quaternion().setFromAxisAngle(UP, b.s.ry));
-  function showLamps(i, on) {
+  // mask: which of box i's lamps burn (bit k = lamp k).
+  function showLamps(i, mask) {
     const b = box[i];
-    b.lampsOn = on;
+    b.shown = mask;
     b.lamps.forEach((P, k) => {
       const at = lampBase[i] + k;
+      const on = (mask >> k) & 1;
       domes.setMatrixAt(at, on ? m4.compose(P, boxQ[i], tmp.set(b.lampR, b.lampR, b.lampR * 0.8)) : ZERO);
       if (on) lampGlowPos.set([P.x, P.y, P.z], at * 3);
       else lampGlowPos.set([0, -100, 0], at * 3);
@@ -319,6 +322,11 @@ export function buildFuseAreas({ scene, stations, lab }) {
   const camPos = new THREE.Vector3();
   let lastPick = -1;
   return {
+    // The lit-lamp mask of a box (from the server's coarse station updates).
+    setLook(idx, mask) {
+      const i = slot.get(idx);
+      if (i !== undefined) box[i].look = mask | 0;
+    },
     update(dt, camera) {
       clock += dt;
       const t = clock;
@@ -352,11 +360,12 @@ export function buildFuseAreas({ scene, stations, lab }) {
           glowCol.set([k * 0.35, k * 0.16, k * 0.05], i * 3);
         }
       }
-      // Board lamps: lit on fixed boxes, unless a live board is drawn there.
+      // Board lamps, as the server last said they are (all of them once the
+      // box is fixed), unless a live board is drawn there.
       for (let i = 0; i < N; i++) {
         const b = box[i];
-        const want = b.solved && !stations.isLive(b.s.idx);
-        if (want !== b.lampsOn) showLamps(i, want);
+        const want = stations.isLive(b.s.idx) ? 0 : b.solved ? (1 << b.lamps.length) - 1 : b.look;
+        if (want !== b.shown) showLamps(i, want);
       }
       bulbs.instanceColor.needsUpdate = true;
       washes.instanceColor.needsUpdate = true;
@@ -393,7 +402,8 @@ export function buildFuseAreas({ scene, stations, lab }) {
           .sort((a, b) => a[1] - b[1])
           .slice(0, POOL)
           .map(([i]) => i);
-        for (const L of lights) if (L.i >= 0 && !want.includes(L.i)) L.leaving = true;
+        // Fading out a light whose box is wanted again: keep it instead.
+        for (const L of lights) if (L.i >= 0) L.leaving = !want.includes(L.i);
         for (const i of want) {
           if (lights.some((L) => L.i === i)) continue;
           const free = lights.find((L) => L.i < 0);
@@ -407,7 +417,8 @@ export function buildFuseAreas({ scene, stations, lab }) {
       for (const L of lights) {
         if (L.i < 0) continue;
         const b = box[L.i];
-        const target = L.leaving ? 0 : b.on * (b.big ? 9 : 6);
+        // gentler in front of the pale baffles, which burn out to white
+        const target = L.leaving ? 0 : b.on * (b.big ? 9 : 6) * (b.washK < 1 ? 0.5 : 1);
         L.k += (target - L.k) * Math.min(1, dt * 4);
         L.l.intensity = L.k;
         if (L.leaving && L.k < 0.05) {

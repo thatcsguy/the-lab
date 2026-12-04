@@ -62,19 +62,23 @@ function glowTexture() {
   return tex;
 }
 
-// Route a trace from switch i to lamp j over the board: straight if that is
-// clear of every other lamp and switch, otherwise with one or two elbows
-// through the gutters between modules.
-function route(G, i, j) {
+// Route a trace from switch i to lamp j: a short stem up to the switch's own
+// lamp, then lamp to lamp. On a normal box that draws the same plus as the
+// rule on the door. On a chaotic box the lamp-to-lamp leg goes straight when
+// that is clear of every other lamp and switch, otherwise with one or two
+// elbows through the gutters between modules.
+function route(G, i, j, chaotic) {
   const n = G.n;
   const p = G.pitch;
   const S = G.sw(i);
+  const A = G.lamp(i);
   const L = G.lamp(j);
-  if (i === j) return [S, L];
+  if (i === j) return [S, A];
+  if (!chaotic) return [S, A, L];
   const blockers = [];
   for (let k = 0; k < n * n; k++) {
-    if (k !== j) blockers.push({ ...G.lamp(k), r: p * 0.24 });
-    if (k !== i) blockers.push({ ...G.sw(k), r: p * 0.27 });
+    if (k !== j && k !== i) blockers.push({ ...G.lamp(k), r: p * 0.24 });
+    if (k !== i) blockers.push({ ...G.sw(k), r: p * 0.2 });
   }
   const clear = (a, b) => {
     const dx = b.x - a.x;
@@ -86,7 +90,7 @@ function route(G, i, j) {
     }
     return true;
   };
-  if (clear(S, L)) return [S, L];
+  if (clear(A, L)) return [S, A, L];
   const gutterPts = (c) => {
     const C = G.cell(c);
     const hx = p * 0.5;
@@ -103,26 +107,26 @@ function route(G, i, j) {
     ];
   };
   const len = (pts) => pts.reduce((s, q, k) => (k ? s + Math.hypot(q.x - pts[k - 1].x, q.y - pts[k - 1].y) : 0), 0);
-  const A = gutterPts(i);
-  const B = gutterPts(j);
+  const P = gutterPts(i);
+  const Q = gutterPts(j);
   let best = null;
-  for (const w of [...A, ...B]) {
-    if (clear(S, w) && clear(w, L)) {
-      const pts = [S, w, L];
+  for (const w of [...P, ...Q]) {
+    if (clear(A, w) && clear(w, L)) {
+      const pts = [S, A, w, L];
       if (!best || len(pts) < len(best)) best = pts;
     }
   }
   if (best) return best;
-  for (const a of A) {
-    if (!clear(S, a)) continue;
-    for (const b of B) {
+  for (const a of P) {
+    if (!clear(A, a)) continue;
+    for (const b of Q) {
       if (clear(a, b) && clear(b, L)) {
-        const pts = [S, a, b, L];
+        const pts = [S, A, a, b, L];
         if (!best || len(pts) < len(best)) best = pts;
       }
     }
   }
-  return best ?? [S, L];
+  return best ?? [S, A, L];
 }
 
 export default {
@@ -179,8 +183,9 @@ export default {
     for (let i = 0; i < T; i++) {
       const list = [];
       for (const j of [i, ...view.links[i]]) {
-        const z = Z + 0.0066 + (i % 4) * 0.0002;
-        const pts = route(G, i, j).map((q) => new THREE.Vector3(q.x, q.y, z));
+        // Over the switch plates (a trace may pass a plate), under the domes and toggles.
+        const z = Z + 0.0134 + (i % 4) * 0.0002;
+        const pts = route(G, i, j, big).map((q) => new THREE.Vector3(q.x, q.y, z));
         const mat = new THREE.MeshBasicMaterial({ color: TRACE_DIM.clone(), transparent: true, opacity: 0, depthWrite: false });
         const segs = [];
         const lens = [];
@@ -434,16 +439,29 @@ export default {
 
     const lever = fuseLever(big);
     return {
+      // Door leaf (folded back on the left), board and restart lever, and as
+      // little else as possible: the board as big as it will go.
       frame() {
-        const { y0, h } = D;
-        return big
-          ? { target: [0, y0 + h * 0.5, 0], elev: 0.08, w: 1.15, h: 1.18, lever: lever.at, leverRot: lever.rot, leverScale: lever.scale }
-          : { target: [0, y0 + h * 0.5, 0], elev: 0.08, w: 0.82, h: 0.86, lever: lever.at, leverRot: lever.rot, leverScale: lever.scale };
+        const { y0, w, doorW } = D;
+        const left = -w / 2 - doorW - 0.03;
+        const right = lever.at[0] + 0.09 * lever.scale + 0.03;
+        const top = big ? y0 + 1.08 : y0 + 0.78;
+        const bottom = y0 + 0.02;
+        return {
+          target: [(left + right) / 2, (top + bottom) / 2, 0],
+          elev: 0.08,
+          w: right - left,
+          h: top - bottom,
+          lever: lever.at,
+          leverRot: lever.rot,
+          leverScale: lever.scale,
+        };
       },
       update(v, msg) {
         const restarted = v.restarts > view.restarts;
         view = v;
-        if (msg.ack !== undefined || msg.err) pending = Math.max(0, pending - 1);
+        // Count down only answers to my presses (a restart is answered too).
+        if ((msg.ack !== undefined || msg.err) && !restarted) pending = Math.max(0, pending - 1);
         if (restarted || msg.err || pending === 0) {
           if (v.lit.some((x, i) => x !== lit[i]) || v.flips.some((x, i) => x !== flips[i])) snapTo(v);
         }
