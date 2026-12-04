@@ -21,10 +21,18 @@ const gradientMap = (() => {
   return tex;
 })();
 
+// The crew wear work clothes, not toy colours: every avatar colour is knocked
+// back a little (same hue, less saturation, a touch darker) to sit in the hall.
+const hsl = { h: 0, s: 0, l: 0 };
+function workworn(color) {
+  const c = new THREE.Color(color);
+  c.getHSL(hsl, THREE.SRGBColorSpace);
+  return c.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.86, THREE.SRGBColorSpace);
+}
 const toonCache = new Map();
 function toon(color) {
   const key = new THREE.Color(color).getHexString();
-  if (!toonCache.has(key)) toonCache.set(key, new THREE.MeshToonMaterial({ color, gradientMap }));
+  if (!toonCache.has(key)) toonCache.set(key, new THREE.MeshToonMaterial({ color: workworn(color), gradientMap }));
   return toonCache.get(key);
 }
 
@@ -86,13 +94,13 @@ function buildBody(color, seed) {
     skin: toon(skin),
     skinShade: toon(new THREE.Color(skin).offsetHSL(0, 0.05, -0.08)),
     hair: toon(hair),
-    glove: toon(0xffcf3a),
+    glove: toon(0xb8873e),
     boot: toon(0x2c2a33),
     belt: toon(0x3a2c22),
     buckle: toon(0xd8d8e0),
     white: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     ink: new THREE.MeshBasicMaterial({ color: 0x16131c }),
-    lens: new THREE.MeshToonMaterial({ color: 0x5ef2c2, emissive: 0x1f8f6c, gradientMap }),
+    lens: new THREE.MeshToonMaterial({ color: 0x6f9a8c, emissive: 0x1a3a32, gradientMap }),
     mouth: new THREE.MeshBasicMaterial({ color: 0x5a2230 }),
   };
 

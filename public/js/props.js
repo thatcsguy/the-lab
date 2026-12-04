@@ -51,8 +51,8 @@ function decanting() {
   }
 
   // Mixed liquids (mess C, gone when solved) vs. sorted liquids (clean).
-  const mixed = new Kit();
-  const sorted = new Kit();
+  const mixed = new Kit({ grade: false });
+  const sorted = new Kit({ grade: false });
   tubesX.forEach((x, i) => {
     for (let k = 0; k < 4; k++) {
       mixed.cyl(0.056, 0.056, 0.07, C[(i * 3 + k * 5 + (k % 2)) % 8], { x, y: y0 + 0.05 + k * 0.07 }, 10);
@@ -191,27 +191,27 @@ function shards() {
     .box(0.02, 0.22, 0.18, '#e0503a', { x: 0.71, y: 0.45 });
 
   // Unlit glowing glass top.
-  const glow = new Kit().box(1.24, 0.012, 0.74, '#d9f4ff', { y: H });
+  const glow = new Kit({ grade: false }).box(1.24, 0.012, 0.74, '#a9c4cc', { y: H }); // dimmer than it was: the hall is dark
 
   const r = rng(5);
   const SHARD = '#bfe9ff';
-  const messA = new Kit();
+  const messA = new Kit({ grade: false });
   for (let i = 0; i < 18; i++) {
     const a = r() * Math.PI * 2;
     const d = 0.55 + r() * 0.7;
     messA.shard(shardPoly(r, 0.06 + r() * 0.1), 0.012, i % 3 ? SHARD : '#ffffff', { x: Math.cos(a) * d * 1.2, y: 0.005, z: Math.sin(a) * d * 0.9 + 0.35 });
   }
-  const messB = new Kit();
+  const messB = new Kit({ grade: false });
   for (let i = 0; i < 8; i++) messB.shard(shardPoly(r, 0.06 + r() * 0.05), 0.012, SHARD, { x: -0.5 + r(), y: H + 0.01, z: -0.25 + r() * 0.5 });
   // Mess C: the broken stub of the flask and a couple of big shards.
-  const messC = new Kit()
+  const messC = new Kit({ grade: false })
     .cyl(0.12, 0.17, 0.1, SHARD, { x: -0.25, y: H + 0.01, z: -0.05 }, 12)
     .shard([[0, 0], [0.18, 0.05], [0.05, 0.16]], 0.012, SHARD, { x: 0.15, y: H + 0.01, z: 0.05 })
     .shard([[0, 0], [0.12, -0.1], [0.2, 0.08]], 0.012, SHARD, { x: 0.3, y: H + 0.01, z: -0.15 })
     .box(0.22, 0.01, 0.3, '#f4efe2', { x: 0.42, y: H + 0.01, z: 0.12, ry: 0.3 }); // "incident report"
 
   // Clean: the flask, whole again, with a ribbon of green liquid.
-  const clean = new Kit()
+  const clean = new Kit({ grade: false })
     .cyl(0.06, 0.18, 0.26, SHARD, { x: -0.37, y: H + 0.01, z: 0.03 }, 16)
     .cyl(0.12, 0.18, 0.1, '#5fd35f', { x: -0.37, y: H + 0.012, z: 0.03, sx: 1.04, sz: 1.04 }, 16)
     .cyl(0.055, 0.055, 0.14, SHARD, { x: -0.37, y: H + 0.27, z: 0.03 }, 12)
@@ -226,7 +226,7 @@ function shards() {
 // is at z = -d/2 and the wall is FUSE.standoff further back. y is from the floor.
 const FUSE_BODY = '#b8743c'; // rust-orange sheet steel: easy to spot on a grey-green wall
 const FUSE_BODY_BIG = '#4f5b64';
-const HAZARD = '#ffc61a';
+const HAZARD = '#b08a2e'; // ochre: hazard paint gone dull
 const INK = '#1b1f22';
 
 // Board colours shared by the stand-in prop and the live panel.
@@ -418,7 +418,7 @@ export function fuseCabinetKit(big = false, { handle = false } = {}) {
 export function fusePictoKit(big) {
   const D = fuseDimsOf(big);
   const { w, h, y0 } = D;
-  const k = new Kit();
+  const k = new Kit({ grade: false });
   const hh = big ? 0.085 : 0.07;
   const hy = y0 + h - (big ? 0.12 : 0.1);
   rulePicto(k, 0, hy + hh / 2, D.boardZ + 0.01, hh * 0.86, big);
@@ -438,6 +438,9 @@ export function fuseLever(big) {
 // The static board of an n x n panel: modules, switch plates, levers down,
 // dark lamps (fuse-areas.js lights them for everyone once the box is fixed).
 export function fuseBoardKit(k, big, n) {
+  return k.ungraded(() => fuseBoard(k, big, n));
+}
+function fuseBoard(k, big, n) {
   const G = fuseGrid(big, n);
   const p = G.pitch;
   const Z = G.boardZ;

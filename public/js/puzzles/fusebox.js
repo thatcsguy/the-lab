@@ -166,7 +166,7 @@ export default {
 
     // ---- Static board: one raised module per cell and its switch plate.
     {
-      const k = new Kit();
+      const k = new Kit({ grade: false }); // matches fuseBoardKit
       for (let i = 0; i < T; i++) {
         const C = G.cell(i);
         const P = G.plate(i);

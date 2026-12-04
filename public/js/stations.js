@@ -198,7 +198,7 @@ export function buildStations(scene) {
   );
   const shine = new THREE.InstancedMesh(
     floorQuad,
-    new THREE.MeshBasicMaterial({ map: cleanTexture(), transparent: true, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: cleanTexture(), transparent: true, opacity: 0.4, depthWrite: false }),
     N,
   );
   grime.renderOrder = shine.renderOrder = -1;
@@ -218,9 +218,9 @@ export function buildStations(scene) {
   scene.add(grime, shine);
 
   // ---- Beacons ---------------------------------------------------------------
-  const poleMat = new THREE.MeshToonMaterial({ color: 0x4a5560 });
+  const poleMat = new THREE.MeshToonMaterial({ color: 0x2b2d31 });
   const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6).translate(0, 0.5, 0), poleMat, N);
-  const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
+  const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
   const pips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.022, 0.05), new THREE.MeshBasicMaterial({ color: 0xffffff }), N * PIP_COUNT);
   const halos = new THREE.InstancedMesh(new THREE.TorusGeometry(0.42, 0.04, 6, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
   // A pulsing floor ring in the worker's colour, so busy stations show across the room.
@@ -268,7 +268,7 @@ export function buildStations(scene) {
   glowGeo.setAttribute('color', new THREE.BufferAttribute(glowCol, 3));
   const glows = new THREE.Points(
     glowGeo,
-    new THREE.PointsMaterial({ size: 1.1, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.PointsMaterial({ size: 0.8, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   glows.frustumCulled = false;
   scene.add(glows);

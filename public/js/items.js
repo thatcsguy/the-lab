@@ -36,7 +36,7 @@ function neckTops(shape, necks) {
 }
 
 function glassKit(shape, necks) {
-  const k = new Kit();
+  const k = new Kit({ grade: false }); // white, tinted per instance
   const G = '#e6f7ff';
   if (shape === 0) {
     k.sphere(0.085, G, { y: 0.085 }, 16, 12);
@@ -61,7 +61,7 @@ function glassKit(shape, necks) {
 }
 
 function stopperKit(shape, necks) {
-  const k = new Kit();
+  const k = new Kit({ grade: false }); // white, tinted per instance
   for (const [x, y, t] of neckTops(shape, necks)) {
     k.cyl(0.027, 0.021, 0.034, '#ffffff', { x, y: y - 0.012, rz: t }, 10);
     k.sphere(0.024, '#ffffff', { x: x - Math.sin(t) * 0.03, y: y + 0.03, rz: t }, 10, 8);
@@ -70,7 +70,7 @@ function stopperKit(shape, necks) {
 }
 
 function liquidKit(shape) {
-  const k = new Kit();
+  const k = new Kit({ grade: false }); // white, tinted per instance
   const W = '#ffffff';
   if (shape === 0) k.sphere(0.077, W, { y: 0.075, sy: 0.72 }, 14, 10);
   else if (shape === 1) k.cyl(0.058, 0.084, 0.085, W, { y: 0.004 }, 14);
