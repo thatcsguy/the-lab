@@ -813,7 +813,10 @@ export function generateMess(L) {
       // Some stations come with a tier already (the fuse boxes that power things).
       const fixed = stations.filter((s) => s.job === job.id && s.tier);
       const mine = stations.filter((s) => s.job === job.id && !s.tier);
-      const order = mine.map((s) => ({ s, key: (0.6 * Math.hypot(s.x - spawn.x, s.z - spawn.z)) / maxD + 0.4 * r() }));
+      // `tierSpread` is how much chance mixes the tiers (fuse boxes: little, so
+      // the small ones near the break room teach the rule).
+      const spread = job.tierSpread ?? 0.4;
+      const order = mine.map((s) => ({ s, key: ((1 - spread) * Math.hypot(s.x - spawn.x, s.z - spawn.z)) / maxD + spread * r() }));
       order.sort((a, b) => a.key - b.key);
       const tiers = [];
       for (const [t, n] of Object.entries(job.tiers)) for (let i = 0; i < n - fixed.filter((s) => s.tier === t).length; i++) tiers.push(t);

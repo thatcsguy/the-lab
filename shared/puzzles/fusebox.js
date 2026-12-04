@@ -5,19 +5,24 @@
 // Normal boxes (3x3, 4x4, 5x5) are wired to their orthogonal neighbours.
 // Chaotic boxes are the rare heavy panels that power a big feature of the room.
 // The prototype wired each switch to 2-3 random switches anywhere on the board,
-// which played as noise. Here the "odd" wiring is still odd but fair:
+// which played as noise. Here the "odd" wiring is still odd but deducible:
 //   - every link is a king or knight move (|dx|,|dy| <= 2, never (2,0), (0,2)
-//     or (2,2)), so a straight trace never runs through another lamp and you
-//     can always tell which lamp a trace ends on;
-//   - each switch drives 2 or 3 other lamps (no duplicates), at most one of
-//     them an orthogonal neighbour, so it never reads as the normal pattern;
-//   - three "feeder" lamps are driven by their own switch only, every other
-//     lamp by 1 to 4 other switches. A dark feeder lamp is a forced first move
-//     (nothing else can light it), and the wiring is picked from a dozen
-//     candidates for the longest chain of such forced deductions after that;
-//   - the toggle matrix is full rank over GF(2), so there is exactly one set of
-//     presses that fixes the box, and the scramble is 5-6 presses deep with at
-//     least two of the feeders dark;
+//     or (2,2)), at most one of a switch's links an orthogonal neighbour, so
+//     it never reads as the normal pattern;
+//   - each switch drives 1 to 3 other lamps and each lamp is driven by at most
+//     3 other switches, so a lamp's feeders can be read off the board;
+//   - the wiring follows a hidden order of the switches: a switch mostly
+//     drives lamps of switches later in that order. So the lamp of the first
+//     switch is a "feeder" lamp that only its own switch drives, and once a
+//     lamp's other feeders are settled its own switch is forced. "Hover a dark
+//     lamp, find its one unsettled feeder" settles 8 to 12 of the 16 switches;
+//   - a few links run against the order. They are the branch points: at least
+//     once the chain stalls and you have to compare two lamps that share all
+//     but one unsettled feeder (that one is then forced). With those steps
+//     every switch can be deduced, so there is exactly one solution (the
+//     toggle matrix is full rank over GF(2));
+//   - the scramble is 5-6 presses deep and at least one feeder lamp starts
+//     dark, so there is always a forced first move;
 //   - the wiring is drawn on the board: hover a switch for where it goes, hover
 //     a lamp for what feeds it, and switches that are up keep their traces lit.
 //
@@ -29,7 +34,7 @@
 import { rng } from '../rng.js';
 
 // Bumped when the generator changes: unsolved saved boxes are dealt again.
-export const GEN = 2;
+export const GEN = 3;
 
 export const TIERS = {
   small: { n: 3, par: [3, 4], label: '3x3' },
@@ -136,73 +141,124 @@ export function feeders(links) {
   return links.map((_, j) => j).filter((j) => !fed.has(j));
 }
 
-// How many switches can be settled by pure forced moves: repeatedly find a
-// lamp with exactly one driver that is not settled yet, and settle it.
-export function forcedChain(links) {
+// How far a player gets by deduction alone. Each lamp gives one equation: the
+// sum of its feeders' presses. `chain` is how many switches pure forced moves
+// settle from the start (a lamp with exactly one unsettled feeder forces it);
+// when that stalls, a branch point compares two lamps whose unsettled feeders
+// differ by exactly one switch, which forces that one, and the chain goes on.
+// `pairs` counts those branch points; `solved` is whether every switch gets
+// settled this way.
+export function deduction(links) {
   const T = links.length;
-  const drv = links.map((_, j) => [j]);
-  links.forEach((l, i) => l.forEach((j) => drv[j].push(i)));
-  const done = new Set();
-  for (let again = true; again; ) {
-    again = false;
-    for (let j = 0; j < T; j++) {
-      const open = drv[j].filter((i) => !done.has(i));
-      if (open.length === 1) {
-        done.add(open[0]);
-        again = true;
+  const full = (1 << T) - 1;
+  const rows = links.map((_, j) => 1 << j);
+  links.forEach((l, i) => l.forEach((j) => (rows[j] |= 1 << i)));
+  let done = 0;
+  let chain = -1;
+  let pairs = 0;
+  for (;;) {
+    let moved = false;
+    for (const r of rows) {
+      const open = r & ~done;
+      if (open && popcount(open) === 1) {
+        done |= open;
+        moved = true;
       }
     }
+    if (moved) continue;
+    if (chain < 0) chain = popcount(done);
+    if (done === full) break;
+    let found = false;
+    for (let a = 0; a < T && !found; a++) {
+      for (let b = a + 1; b < T && !found; b++) {
+        const open = (rows[a] ^ rows[b]) & ~done;
+        if (open && popcount(open) === 1) {
+          done |= open;
+          found = true;
+        }
+      }
+    }
+    if (!found) break;
+    pairs++;
   }
-  return done.size;
+  return { chain, pairs, solved: done === full };
 }
 
-const FEEDERS = 3;
-const CANDIDATES = 12;
+// Switches settled by pure forced moves from the start.
+export const forcedChain = (links) => deduction(links).chain;
+
+const CHAIN = [8, 12]; // forced moves before the first branch point
+const CANDIDATES = 3; // fair wirings to choose from (the one with the most branch points wins)
 
 // Chaotic wiring for an n x n box: see the header for the rules.
 export function chaoticLinks(n, r) {
   const T = n * n;
   const plain = neighbourLinks(n);
+  const near = (i) => {
+    const x = i % n;
+    const y = Math.floor(i / n);
+    return ODD.map(([dx, dy]) => [x + dx, y + dy, Math.abs(dx) + Math.abs(dy) === 1])
+      .filter(([a, b]) => a >= 0 && b >= 0 && a < n && b < n)
+      .map(([a, b, orth]) => ({ j: b * n + a, orth }));
+  };
   let best = null;
-  let bestChain = -1;
+  let bestPairs = -1;
   let found = 0;
-  for (let attempt = 0; attempt < 4000 && found < CANDIDATES; attempt++) {
-    const feed = new Set(r.shuffle([...Array(T).keys()]).slice(0, FEEDERS));
-    const indeg = new Array(T).fill(0);
+  for (let attempt = 0; attempt < 3000 && found < CANDIDATES; attempt++) {
+    const order = r.shuffle([...Array(T).keys()]);
+    const pos = [];
+    order.forEach((i, k) => (pos[i] = k));
+    const fan = new Array(T).fill(0);
     const links = new Array(T);
+    const orthUsed = new Array(T).fill(false);
     let ok = true;
-    for (const i of r.shuffle([...Array(T).keys()])) {
-      const x = i % n;
-      const y = Math.floor(i / n);
-      const want = r() < 0.4 ? 3 : 2;
-      const cand = ODD.map(([dx, dy]) => [x + dx, y + dy, Math.abs(dx) + Math.abs(dy) === 1])
-        .filter(([a, b]) => a >= 0 && b >= 0 && a < n && b < n && !feed.has(b * n + a))
-        .map(([a, b, orth]) => ({ j: b * n + a, orth, key: indeg[b * n + a] + r() * 1.2 + (orth ? 0.8 : 0) }))
+    for (const i of order) {
+      const want = 1 + (r() < 0.6 ? 1 : 0) + (r() < 0.2 ? 1 : 0);
+      const cand = near(i)
+        .filter((c) => fan[c.j] < 3)
+        .map((c) => ({ ...c, fwd: pos[c.j] > pos[i], key: fan[c.j] + r() * 1.5 + (c.orth ? 0.8 : 0) }))
         .sort((a, b) => a.key - b.key);
       const pick = [];
-      let orthUsed = false;
       for (const c of cand) {
-        if (pick.length >= want) break;
-        if (c.orth && orthUsed) continue;
-        if (c.orth) orthUsed = true;
+        if (!c.fwd || pick.length >= want) continue;
+        if (c.orth && orthUsed[i]) continue;
+        if (c.orth) orthUsed[i] = true;
         pick.push(c.j);
       }
-      if (pick.length < 2) {
-        ok = false;
-        break;
+      // The tail of the order has nobody later nearby: one link back.
+      if (!pick.length) {
+        const back = cand.find((c) => !c.orth || !orthUsed[i]);
+        if (!back) {
+          ok = false;
+          break;
+        }
+        if (back.orth) orthUsed[i] = true;
+        pick.push(back.j);
       }
-      for (const j of pick) indeg[j]++;
-      links[i] = pick.sort((a, b) => a - b);
+      for (const j of pick) fan[j]++;
+      links[i] = pick;
     }
-    if (!ok || indeg.some((d, j) => (feed.has(j) ? d !== 0 : d < 1 || d > 4))) continue;
-    if (analyse(masksOf(links)).rank !== T) continue;
-    // Not secretly the plain neighbour pattern.
+    if (!ok) continue;
+    // One deliberate link against the order: a branch point.
+    for (const i of r.shuffle([...Array(T).keys()])) {
+      if (links[i].length >= 3) continue;
+      const back = near(i).filter((c) => pos[c.j] < pos[i] && fan[c.j] < 3 && !links[i].includes(c.j) && !(c.orth && orthUsed[i]));
+      if (!back.length) continue;
+      const c = back[r.int(back.length)];
+      if (c.orth) orthUsed[i] = true;
+      links[i].push(c.j);
+      fan[c.j]++;
+      break;
+    }
+    links.forEach((l) => l.sort((a, b) => a - b));
     if (links.every((l, i) => l.join() === plain[i].join())) continue;
+    const d = deduction(links);
+    if (!d.solved || d.pairs < 1 || d.chain < CHAIN[0] || d.chain > CHAIN[1]) continue;
+    if (analyse(masksOf(links)).rank !== T) continue; // implied by `solved`; belt and braces
     found++;
-    const chain = forcedChain(links);
-    if (chain > bestChain) {
+    if (d.pairs > bestPairs) {
       best = links;
-      bestChain = chain;
+      bestPairs = d.pairs;
     }
   }
   if (!best) throw new Error('fusebox: no fair chaotic wiring found');
@@ -222,7 +278,7 @@ export function generate(seed, tier) {
   const masks = masksOf(links);
   const an = analyse(masks);
   const [lo, hi] = cfg.par;
-  // Chaotic boxes: at least two feeder lamps start dark, so there is a forced
+  // Chaotic boxes: at least one feeder lamp starts dark, so there is a forced
   // first move to find (the solution is unique, so a dark feeder must be pressed).
   const feedMask = cfg.chaotic ? feeders(links).reduce((m, j) => m | (1 << j), 0) : 0;
   let dark = 0;
@@ -242,7 +298,7 @@ export function generate(seed, tier) {
     if (darkN < Math.min(4, T - 2)) continue;
     fallback ??= { d, best };
     if (best < lo || best > hi) continue;
-    if (feedMask && popcount(d & feedMask) < 2) continue;
+    if (feedMask && popcount(d & feedMask) < 1) continue;
     dark = d;
     par = best;
     break;
@@ -319,4 +375,10 @@ export function view(state) {
   };
 }
 
-export default { type: 'fusebox', name: 'Fuse Box', wo: 'WO-14', gen: GEN, TIERS, generate, apply, progress, view, devSolve };
+// What everyone else sees of the box from across the room: which lamps are
+// lit, as a bit mask (at most 25 bits). Sent with the coarse station updates.
+export function look(state) {
+  return state.lit.reduce((m, v, i) => (v ? m | (1 << i) : m), 0);
+}
+
+export default { type: 'fusebox', name: 'Fuse Box', wo: 'WO-14', gen: GEN, TIERS, generate, apply, progress, view, devSolve, look };

@@ -4,7 +4,7 @@ import { PUZZLES } from '../shared/puzzles/index.js';
 import decanting, { canPourView } from '../shared/puzzles/decanting.js';
 import patchpanel, { crossings, collinearity, cableClearance } from '../shared/puzzles/patchpanel.js';
 import shards, { TARGET } from '../shared/puzzles/shards.js';
-import fusebox, { analyse, masksOf, minSolution, popcount, feeders, forcedChain } from '../shared/puzzles/fusebox.js';
+import fusebox, { analyse, masksOf, minSolution, popcount, feeders, deduction } from '../shared/puzzles/fusebox.js';
 
 const SEEDS = Array.from({ length: 12 }, (_, i) => 1000 + i * 7919);
 
@@ -190,13 +190,13 @@ test('fusebox: scrambles are solvable, never start solved, and par fits the tier
   }
 });
 
-test('fusebox: chaotic wiring is fair (king/knight links, 2-3 out, 3 feeders, 1-4 in, forced first moves, one unique solution)', () => {
+test('fusebox: chaotic wiring is fair (king/knight links, 1-3 out, fan-in <= 3, a forced chain of 8-12, branch points, one solution)', () => {
   for (let seed = 1; seed <= 60; seed++) {
     const s = fusebox.generate(seed * 7907, 'chaotic');
     const n = s.n;
     const indeg = new Array(n * n).fill(0);
     s.links.forEach((l, i) => {
-      assert.ok(l.length >= 2 && l.length <= 3, `seed ${seed}: switch ${i} has ${l.length} links`);
+      assert.ok(l.length >= 1 && l.length <= 3, `seed ${seed}: switch ${i} has ${l.length} links`);
       assert.equal(new Set(l).size, l.length);
       let orth = 0;
       for (const j of l) {
@@ -209,13 +209,17 @@ test('fusebox: chaotic wiring is fair (king/knight links, 2-3 out, 3 feeders, 1-
       }
       assert.ok(orth <= 1);
     });
-    const feed = feeders(s.links);
-    assert.equal(feed.length, 3, `seed ${seed}: feeders ${feed}`);
-    assert.ok(indeg.every((d, j) => (feed.includes(j) ? d === 0 : d >= 1 && d <= 4)), `seed ${seed}: fan-in ${indeg}`);
+    assert.ok(indeg.every((d) => d <= 3), `seed ${seed}: fan-in ${indeg}`);
     assert.equal(analyse(masksOf(s.links)).rank, n * n);
-    assert.ok(forcedChain(s.links) >= 3);
-    // At least two feeders start dark: a forced first move to find.
-    assert.ok(feed.filter((j) => !s.lit[j]).length >= 2, `seed ${seed}: dark feeders`);
+    // Deducible: 8-12 forced moves, then at least one branch point, and every
+    // switch can be settled by forced moves and two-lamp comparisons.
+    const d = deduction(s.links);
+    assert.ok(d.solved, `seed ${seed}: not deducible`);
+    assert.ok(d.chain >= 8 && d.chain <= 12, `seed ${seed}: chain ${d.chain}`);
+    assert.ok(d.pairs >= 1, `seed ${seed}: no branch point`);
+    // A feeder lamp starts dark: a forced first move to find.
+    const feed = feeders(s.links);
+    assert.ok(feed.length >= 1 && feed.some((j) => !s.lit[j]), `seed ${seed}: no dark feeder`);
   }
 });
 
@@ -227,4 +231,24 @@ test('fusebox: progress is untouched / touched / fixed, never a misleading share
   fusebox.apply(s, { op: 'press', i: 12 });
   assert.equal(fusebox.progress(s), p1);
   assert.ok(p1 > 0 && p1 < 0.3);
+});
+
+test('fusebox: the public look is the lit-lamp mask, sent with station updates', async () => {
+  const { StationManager } = await import('../server/stations.js');
+  const { STATIONS } = await import('../shared/lab-layout.js');
+  const sent = [];
+  const st = new StationManager({ send() {}, broadcast: (m) => sent.push(m), warmup: false });
+  const idx = STATIONS.find((s) => s.type === 'fusebox').idx;
+  const s = st.get(idx).state;
+  const mask = s.lit.reduce((m, v, i) => (v ? m | (1 << i) : m), 0);
+  assert.equal(fusebox.look(s), mask);
+  assert.deepEqual(st.summary().looks.find(([i]) => i === idx), [idx, mask]);
+  st.touch(idx);
+  st.flush();
+  assert.deepEqual(sent.at(-1).u[0], [idx, 0, 0, mask]);
+  // Other puzzles send no look.
+  const other = STATIONS.find((x) => x.type !== 'fusebox').idx;
+  st.touch(other);
+  st.flush();
+  assert.equal(sent.at(-1).u[0].length, 3);
 });
