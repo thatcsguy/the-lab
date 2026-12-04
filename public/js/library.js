@@ -199,16 +199,17 @@ export function buildLibrary(scene) {
     scene.add(floor);
     // A long rug down the aisle.
     const rug = canvasTex(512, 128, (g, W, H) => {
-      g.fillStyle = '#7a2a2a';
+      // Oxblood, ochre and ink blue, worn thin down the middle.
+      g.fillStyle = '#4a1d1b';
       g.fillRect(0, 0, W, H);
-      g.strokeStyle = '#d6a94a';
+      g.strokeStyle = '#7a5a26';
       g.lineWidth = 6;
       g.strokeRect(10, 10, W - 20, H - 20);
-      g.strokeStyle = '#2f4a6b';
+      g.strokeStyle = '#1f2c3e';
       g.lineWidth = 4;
       g.strokeRect(22, 22, W - 44, H - 44);
       for (let i = 0; i < 9; i++) {
-        g.fillStyle = i % 2 ? '#d6a94a' : '#2f4a6b';
+        g.fillStyle = i % 2 ? '#7a5a26' : '#1f2c3e';
         g.beginPath();
         const cx = 50 + i * ((W - 100) / 8);
         g.moveTo(cx, H / 2 - 16);
@@ -216,6 +217,18 @@ export function buildLibrary(scene) {
         g.lineTo(cx, H / 2 + 16);
         g.lineTo(cx - 14, H / 2);
         g.fill();
+      }
+      const wear = g.createLinearGradient(0, 0, 0, H);
+      wear.addColorStop(0, 'rgba(20,14,10,0.25)');
+      wear.addColorStop(0.5, 'rgba(120,100,80,0.12)');
+      wear.addColorStop(1, 'rgba(20,14,10,0.25)');
+      g.fillStyle = wear;
+      g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 700; i++) {
+        const x = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+        const y = (Math.sin(i * 78.233) * 12345.678) % 1;
+        g.fillStyle = i % 3 ? 'rgba(10,8,6,0.18)' : 'rgba(150,130,100,0.1)';
+        g.fillRect(Math.abs(x) * W, Math.abs(y) * H, 2, 1);
       }
     });
     const rugMesh = new THREE.Mesh(new THREE.PlaneGeometry(11, 2.4).rotateX(-Math.PI / 2), new THREE.MeshToonMaterial({ map: rug, gradientMap }));

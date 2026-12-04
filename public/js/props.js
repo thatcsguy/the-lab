@@ -82,7 +82,24 @@ export function decantRackKit(n) {
   for (let i = 0; i < 3; i++) k.box(w * (0.4 + r() * 0.5), 0.004, 0.001, WOOD_DARK, { x: (r() - 0.5) * w * 0.3, y: B - 0.045 + i * 0.014, z: 0.1105 });
   // Old rings and splashes on the top, and soot on the back board.
   for (let i = 0; i < 4; i++) k.disc(0.025 + r() * 0.03, i % 2 ? '#3a2616' : '#4a3a22', { x: (r() - 0.5) * (w - 0.1), y: B + 0.0008 + i * 0.0002, z: 0.03 + r() * 0.06, sx: 1 + r() * 0.6 }, 12);
-  for (let i = 0; i < 3; i++) k.disc(0.035 + r() * 0.03, '#1e1915', { x: (r() - 0.5) * (w - 0.2), y: B + 0.36 + r() * 0.15, z: -0.0645 + i * 0.0003, rx: Math.PI / 2, sz: 1.8 }, 10);
+  // The back board: three planks, and soot from old spills and flames rising
+  // off every vial mouth, spreading and thinning as it climbs.
+  const BH = 0.62;
+  const mouth = DECANT.RIM_Y - B;
+  k.add(new THREE.PlaneGeometry(w - 0.002, BH, n * 10, 24), '#2b2520', { y: B + BH / 2, z: -0.0646 }).shade((x, y) => {
+    const dy = y - B - mouth;
+    let soot = 0;
+    for (let i = 0; i < n; i++) {
+      const sx = decantSlotX(n, i);
+      const spread = 0.028 + 0.09 * Math.max(0, dy);
+      soot += Math.exp(-(((x - sx) / spread) ** 2)) * Math.exp(-Math.max(0, dy) / 0.2) * Math.min(1, Math.max(0, (dy + 0.04) / 0.05));
+    }
+    // and a general darkening up toward the top edge
+    const top = Math.max(0, (y - B) / BH - 0.7) * 0.5;
+    return 1 - 0.55 * Math.min(1, soot) - top;
+  });
+  for (const f of [1 / 3, 2 / 3]) k.box(w, 0.004, 0.002, '#120f0d', { y: B + BH * f, z: -0.0642 });
+  for (let i = 0; i < 2; i++) k.box(0.004, 0.004, 0.002, '#57472e', { x: (i ? 1 : -1) * (w / 2 - 0.03), y: B + BH * 0.5 + 0.03, z: -0.064 });
   // A brass label plate, its lettering long rubbed off.
   k.box(0.16, 0.045, 0.004, '#8a6a30', { x: 0, y: B + 0.53, z: -0.0635 });
   k.box(0.12, 0.006, 0.002, '#4a3a1c', { x: 0, y: B + 0.55, z: -0.061 });

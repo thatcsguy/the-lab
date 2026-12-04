@@ -437,11 +437,13 @@ export function buildMonster(scene, { coneTexture, poolTexture }) {
   {
     const k = new Kit({ grade: false });
     const [bn, bs] = BOLTS;
-    // Each leaves its bolt sideways and back toward the feet, dips over the slab
-    // edge and climbs to the ring well clear of the head (no loop round the neck).
-    for (const [b, s] of [[bn, -1], [bs, 1]]) {
-      k.tube([[b.x, b.y, b.z], [b.x + 0.12, b.y - 0.02, b.z + s * 0.2], [b.x + 0.45, b.y - 0.12, s * 1.02], [b.x + 0.75, 2.1, s * 1.25], [RING.x + 0.25, 3.4, s * 1.35], [RING.x + 0.15, RING.y - 0.06, s * 1.45]], 0.024, RUBBER, {}, 32);
-    }
+    // Each leaves its bolt sideways and back toward the feet and dips over the
+    // slab edge. The north one climbs straight to the ring; the south one runs
+    // under the slab and climbs beside it, so nothing hangs in front of him
+    // from the side you walk up on.
+    const T = TOP;
+    k.tube([[bn.x, bn.y, bn.z], [bn.x + 0.12, bn.y - 0.02, bn.z - 0.2], [bn.x + 0.45, bn.y - 0.12, -1.02], [bn.x + 0.75, 2.1, -1.25], [RING.x + 0.25, 3.4, -1.35], [RING.x + 0.15, RING.y - 0.06, -1.45]], 0.024, RUBBER, {}, 32);
+    k.tube([[bs.x, bs.y, bs.z], [bs.x + 0.12, bs.y - 0.02, bs.z + 0.2], [bs.x + 0.3, bs.y - 0.1, 1.03], [bs.x + 0.34, T - 0.12, 1.1], [bs.x + 0.38, T - 0.45, 0.95], [bs.x + 0.4, T - 0.5, 0], [bs.x + 0.42, T - 0.45, -0.95], [bs.x + 0.4, T - 0.12, -1.12], [bs.x + 0.4, 2.1, -1.3], [RING.x - 0.2, 3.4, -1.38], [RING.x - 0.3, RING.y - 0.06, -1.46]], 0.024, RUBBER, {}, 48);
     addKit(k, leads);
   }
   // Pools of cold light on the floor and the dais round the slab.

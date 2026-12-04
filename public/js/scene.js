@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { ROOM, FURNITURE, BUILT, LAYOUT } from '/shared/lab-layout.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Kit, toonVC, outlineMaterial, gradientMap, beamMaterial } from './geom.js';
+import { Kit, toonVC, outlineMaterial, gradientMap, softGradientMap, beamMaterial } from './geom.js';
 import { rng, hashString } from '/shared/rng.js';
 import { buildMonster, JOB_ICON } from './monster.js';
 import { drawIcon } from './book-art.js';
@@ -410,6 +410,15 @@ const FURN = {
   bench(k, f) {
     const r = rng(hashString(f.id ?? 'bench'));
     k.box(f.w - 0.06, 0.07, f.d, WOOD, { x: f.x, y: f.h - 0.07, z: f.z });
+    // Grain and plank seams on the top, and old dark rings.
+    const rg = rng(hashString(`${f.id ?? 'bench'}:grain`));
+    const tw = f.w - 0.1;
+    for (let i = 1; i < 3; i++) k.box(tw, 0.002, 0.006, '#1e140c', { x: f.x, y: f.h, z: f.z - f.d / 2 + (i * f.d) / 3 });
+    for (let i = 0; i < 10; i++) {
+      const len = tw * (0.25 + rg() * 0.6);
+      k.box(len, 0.0015, 0.004 + rg() * 0.008, i % 4 ? WOOD_DARK : WOOD_PALE, { x: f.x + (rg() - 0.5) * (tw - len), y: f.h + 0.0002, z: f.z + (rg() - 0.5) * (f.d - 0.08) });
+    }
+    for (let i = 0; i < 2; i++) k.disc(0.05 + rg() * 0.05, '#2a1a10', { x: f.x + (rg() - 0.5) * (tw - 0.3), y: f.h + 0.0012, z: f.z + (rg() - 0.5) * (f.d - 0.3) }, 14);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.09, f.h - 0.07, 0.09, WOOD_DARK, { x: f.x + sx * (f.w / 2 - 0.08), z: f.z + sz * (f.d / 2 - 0.08) });
     k.box(f.w - 0.2, 0.04, f.d - 0.15, WOOD_DARK, { x: f.x, y: 0.18, z: f.z });
     k.box(f.w - 0.1, 0.7, 0.04, '#4a3220', { x: f.x, y: 0.12, z: f.z - f.d / 2 + 0.06 });
@@ -613,8 +622,11 @@ const FURN = {
     const back = f.z > 0 ? 1 : -1;
     k.box(len, f.h, 0.05, WOOD, { x: f.x, z: f.z + back * (depth / 2 - 0.025) });
     for (const s of [-1, 1]) k.box(0.06, f.h, depth, WOOD, { x: f.x + s * (len / 2 - 0.03), z: f.z });
+    // Shelves as far up as the uprights go (nothing floating above them), and a top.
+    k.box(len, 0.05, depth, WOOD, { x: f.x, y: f.h - 0.05, z: f.z });
     for (let i = 0; i < 4; i++) {
       const y = 0.15 + i * 0.75;
+      if (y > f.h - 0.4) break;
       k.box(len, 0.05, depth, WOOD, { x: f.x, y, z: f.z });
       for (let j = 0; j < 5; j++) {
         if ((i * 5 + j) % 3 === 0) continue;
@@ -658,23 +670,119 @@ const FURN = {
       orbMat.emissiveIntensity = 0.5 + Math.sin(t * 13) * 0.12 + (Math.random() < 0.03 ? 0.9 : 0);
     });
   },
+  // The Doctor's specimen tank: murky green fluid behind lead-strapped glass,
+  // a brain hanging in it on its electrodes, and the odd bubble rising.
   tank(k, f, animated, scene) {
     const r = Math.min(f.w, f.d) / 2;
-    k.cyl(r, r, 0.3, STEEL_DARK, { x: f.x, z: f.z }, 16);
-    k.cyl(r, r, 0.2, STEEL_DARK, { x: f.x, y: f.h - 0.2, z: f.z }, 16);
-    for (const y of [0.3, f.h - 0.2]) k.torus(r, 0.035, BRASS, { x: f.x, y, z: f.z, rx: Math.PI / 2 }, Math.PI * 2, 20);
-    const fluid = new THREE.MeshStandardMaterial({ color: 0x4a6a3a, emissive: 0x16300e, transparent: true, opacity: 0.55 });
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r * 0.92, f.h - 0.5, 16), fluid);
-    tank.position.set(f.x, f.h / 2, f.z);
+    const top = f.h - 0.2;
+    k.cyl(r + 0.06, r + 0.1, 0.12, IRON_DARK, { x: f.x, z: f.z }, 20);
+    k.cyl(r, r, 0.3, STEEL_DARK, { x: f.x, y: 0.12, z: f.z }, 20);
+    k.cyl(r, r * 0.92, 0.2, STEEL_DARK, { x: f.x, y: top, z: f.z }, 20);
+    k.cyl(0.16, 0.22, 0.14, IRON, { x: f.x, y: f.h, z: f.z }, 12);
+    for (const y of [0.42, top]) k.torus(r, 0.035, BRASS, { x: f.x, y, z: f.z, rx: Math.PI / 2 }, Math.PI * 2, 24);
+    // Four iron straps up the glass, and a riveted band round its middle.
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      k.box(0.05, top - 0.42, 0.03, IRON, { x: f.x + Math.sin(a) * (r + 0.005), y: 0.42, z: f.z + Math.cos(a) * (r + 0.005), ry: a });
+    }
+    k.torus(r + 0.005, 0.022, IRON, { x: f.x, y: 1.45, z: f.z, rx: Math.PI / 2 }, Math.PI * 2, 24);
+    // A feed pipe from the lid up into the dark, and a gauge on the base.
+    k.cyl(0.05, 0.05, ROOM.height - f.h - 0.1, COPPER, { x: f.x, y: f.h + 0.1, z: f.z }, 8);
+    k.cyl(0.09, 0.09, 0.04, BRASS, { x: f.x + Math.sin(0.7) * (r + 0.02), y: 0.27, z: f.z + Math.cos(0.7) * (r + 0.02), rx: Math.PI / 2, ry: 0.7, center: true }, 14);
+
+    // The specimen: two lobed hemispheres and a stem, with electrodes in it.
+    const spec = new THREE.Group();
+    spec.position.set(f.x, 1.42, f.z);
+    scene.add(spec);
+    // Big enough to read through the murk, and faintly lit by it.
+    const brain = new THREE.Mesh(brainGeometry(), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: softGradientMap, emissive: 0x1c2a18 }));
+    brain.scale.setScalar(1.45);
+    spec.add(brain);
+    const wk = new Kit({ grade: false });
+    for (const [x, z] of [[-0.1, 0.06], [0.08, -0.04], [0.02, 0.14]]) {
+      wk.tube([[x * 0.9, 0.28, z * 0.9], [x * 1.8, 0.65, z * 1.5], [x * 0.5, top - 1.42 - 0.02, z * 0.4]], 0.01, '#1a1614', {}, 12);
+      wk.sphere(0.022, '#6a5430', { x: x * 0.9, y: 0.28, z: z * 0.9 }, 8, 6);
+    }
+    spec.add(new THREE.Mesh(wk.build(), toonVC));
+
+    // Murk: dark, thick, lit a little from inside.
+    const fluid = new THREE.MeshStandardMaterial({ color: 0x2f4a2c, emissive: 0x0b1a0a, transparent: true, opacity: 0.56, depthWrite: false, roughness: 0.6 });
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r * 0.94, top - 0.42, 24), fluid);
+    tank.position.set(f.x, (top + 0.42) / 2, f.z);
+    tank.renderOrder = 1;
     scene.add(tank);
-    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 0), new THREE.MeshToonMaterial({ color: 0x8a6a5e, gradientMap }));
-    scene.add(blob);
+    // Highlights down the glass, on the side that faces the room.
+    const hl = new THREE.MeshBasicMaterial({ color: 0xcfe0c8, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.FrontSide });
+    for (const [a, w, o] of [[0.62, 0.1, 1], [0.86, 0.04, 0.7]]) {
+      const strip = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.955, r * 0.955, top - 0.62, 6, 1, true, a, w), o < 1 ? hl.clone() : hl);
+      if (o < 1) strip.material.opacity = 0.2 * o;
+      strip.position.set(f.x, (top + 0.42) / 2 + 0.05, f.z);
+      strip.renderOrder = 3;
+      scene.add(strip);
+    }
+    // Bubbles: up from the base, wobbling, gone under the lid.
+    const NB = 14;
+    const bPos = new Float32Array(NB * 3);
+    const bGeo = new THREE.BufferGeometry();
+    bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+    const bubbles = new THREE.Points(bGeo, new THREE.PointsMaterial({ map: poolTexture(), color: 0x9fbf8a, size: 0.07, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+    bubbles.renderOrder = 2;
+    bubbles.frustumCulled = false;
+    scene.add(bubbles);
+    const br = rng(77);
+    const B = Array.from({ length: NB }, () => ({ a: br() * Math.PI * 2, d: 0.15 + br() * r * 0.6, ph: br(), sp: 0.12 + br() * 0.18 }));
+    const H = top - 0.5;
     animated.push((t) => {
-      blob.position.set(f.x, f.h / 2 + Math.sin(t * 0.8) * 0.2, f.z);
-      blob.rotation.y = t * 0.3;
+      spec.position.y = 1.42 + Math.sin(t * 0.5) * 0.015;
+      spec.rotation.y = Math.sin(t * 0.21) * 0.12;
+      B.forEach((b, i) => {
+        const u = (b.ph + t * b.sp / H) % 1;
+        bPos[i * 3] = f.x + Math.sin(b.a) * b.d + Math.sin(t * 3 + i) * 0.02;
+        bPos[i * 3 + 1] = 0.5 + u * (H - 0.1);
+        bPos[i * 3 + 2] = f.z + Math.cos(b.a) * b.d;
+      });
+      bGeo.attributes.position.needsUpdate = true;
     });
   },
 };
+
+// A brain for the specimen tank: two lobed hemispheres with furrows, and a
+// stem hanging from the underside. Vertex colours, origin at its centre.
+function brainGeometry() {
+  const parts = [];
+  const pale = new THREE.Color('#a39486');
+  const groove = new THREE.Color('#4e4038');
+  const d = new THREE.Vector3();
+  for (const s of [-1, 1]) {
+    const g = new THREE.SphereGeometry(1, 48, 32);
+    const pos = g.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      d.fromBufferAttribute(pos, i);
+      const n = Math.sin(d.x * 13 + 2.2 * Math.sin(d.y * 8 + d.z * 6)) + Math.sin(d.z * 15 + 2 * Math.sin(d.x * 7 - d.y * 9));
+      const furrow = Math.max(0, 1 - Math.abs(n) / 0.45);
+      const flat = d.x * s < 0 ? 1 - 0.55 * (-d.x * s) : 1; // flat where the halves meet
+      d.multiplyScalar(1 - 0.07 * furrow);
+      d.x *= flat;
+      pos.setXYZ(i, s * 0.085 + d.x * 0.15, d.y * 0.15 - Math.max(0, -d.y) * 0.03, d.z * 0.22);
+      c.copy(pale).lerp(groove, furrow * 0.85);
+      col.set([c.r, c.g, c.b], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute('uv');
+    g.computeVertexNormals();
+    parts.push(g.toNonIndexed());
+  }
+  const stem = new THREE.CylinderGeometry(0.045, 0.03, 0.3, 10).translate(0, -0.22, 0.04).rotateX(0.25);
+  const sc = new Float32Array(stem.attributes.position.count * 3);
+  const sk = new THREE.Color('#6e5e54');
+  for (let i = 0; i < sc.length; i += 3) sc.set([sk.r, sk.g, sk.b], i);
+  stem.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+  stem.deleteAttribute('uv');
+  parts.push(stem.toNonIndexed());
+  return mergeGeometries(parts, false);
+}
 
 // World-metre UVs for stone (the texture covers 2 x 2 m) and soot in the
 // vertex colours: dark at the foot of a wall, and under the ceiling.
@@ -2200,10 +2308,24 @@ function staffNotice(g, W, H) {
 
 // Big hanging scoreboard in the break room.
 function scoreboard(scene) {
+  // Drawn on a 7 x 3.1 m canvas, scaled to the board's size in the layout.
   const b = canvasPlane(7, 3.1);
-  const sp = LAYOUT.spawn;
-  b.mesh.position.set(sp.x, 3.2, sp.z - 6.5);
+  const B = LAYOUT.board;
+  b.mesh.position.set(B.x, B.y, B.z);
+  b.mesh.scale.set(B.w / 7, B.h / 3.1, 1);
   scene.add(b.mesh);
+  // Hung from the ceiling on two iron chains.
+  {
+    const k = new Kit();
+    for (const s of [-1, 1]) {
+      const x = B.x + s * (B.w / 2 - 0.35);
+      const y0 = B.y + B.h / 2 - 0.02;
+      const len = ROOM.height - y0;
+      k.cyl(0.018, 0.018, len, '#1d1f23', { x, y: y0, z: B.z - 0.03 }, 6);
+      k.box(0.12, 0.06, 0.08, '#34373c', { x, y: y0 - 0.02, z: B.z - 0.03 });
+    }
+    scene.add(new THREE.Mesh(k.build(), toonVC));
+  }
   let last = '';
   return {
     set(p) {

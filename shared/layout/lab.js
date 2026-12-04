@@ -159,8 +159,10 @@ export const LAYOUT = {
     { id: 'rug', type: 'rug', x: 0, z: 15.2, w: 7, d: 3.4, h: 0.01 },
   ],
 
-  // The scoreboard hangs in the break room, facing south.
-  board: { x: 0, z: 10.2, y: 2.9, w: 8, h: 2.6 },
+  // The scoreboard hangs on the break room's north wall, facing south. It sits
+  // east of centre, so from spawn the slab's machine (toroids, ring, skylight
+  // shaft) shows over the wall beside it. Its foot clears the shelf below.
+  board: { x: 5.15, z: 10.3, y: 3.72, w: 5.6, h: 2.48 },
 };
 
 // The big red alarm button from the skeleton, kept for fun.

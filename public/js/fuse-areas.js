@@ -117,7 +117,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
 
   // ---- Instanced layers -------------------------------------------------------
   const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
-  const washTex = radial(0.5, 0.42, 0.42); // fades out before every edge of the quad
+  const washTex = radial(0.5, 0.44, 0.4); // fades out well inside every edge of the quad
   const poolTex = radial(0.5, 0.5, 0.5, 128, LONG); // a long soft falloff, no visible rim
   const washes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), additive(washTex), N);
   const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), additive(poolTex), N);
@@ -345,7 +345,8 @@ export function buildFuseAreas({ scene, stations, lab }) {
           k = b.on;
           col.copy(DIM).lerp(WARM, Math.min(1, k * 1.2));
           bulbs.setColorAt(i, col);
-          const w = k * (b.big ? 0.42 : 0.32) * b.washK;
+          // Capped well short of white: a warm wash, not a floodlit wall.
+          const w = k * (b.big ? 0.25 : 0.19) * b.washK;
           washes.setColorAt(i, col.setRGB(1 * w, 0.72 * w, 0.42 * w));
           const p = k * (b.big ? 0.27 : 0.2);
           pools.setColorAt(i, col.setRGB(1 * p, 0.76 * p, 0.48 * p));
@@ -419,7 +420,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
         if (L.i < 0) continue;
         const b = box[L.i];
         // gentler in front of the pale baffles, which burn out to white
-        const target = L.leaving ? 0 : b.on * (b.big ? 9 : 6) * (b.washK < 1 ? 0.5 : 1);
+        const target = L.leaving ? 0 : b.on * (b.big ? 5.4 : 3.6) * (b.washK < 1 ? 0.5 : 1);
         L.k += (target - L.k) * Math.min(1, dt * 4);
         L.l.intensity = L.k;
         if (L.leaving && L.k < 0.05) {
