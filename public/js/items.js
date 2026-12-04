@@ -3,11 +3,15 @@
 // ink outline; per shape the liquid; per cabinet livery the catalogue label.
 // About 55 draw calls for all of them.
 //
+// Loose and carried glassware is drawn LOOSE_MUL times its true size, with a
+// brightness floor, so it reads from across a dark room; in a cabinet and in
+// the cabinet close-up (which poses it through an override) it is true size.
+//
 // State per item, as the server sends it:
 //   [0, x, y, z, ry, lie]   loose        [1, playerId]   carried
 //   [2, cab, slot]          shelved
 import * as THREE from 'three';
-import { Kit, outlineMaterial, gradientMap } from './geom.js';
+import { Kit, outlineMaterial, gradientMap, liftMaterial } from './geom.js';
 import { BUILT } from '/shared/lab-layout.js';
 import { SIZE_SCALE, COLORS, LIVERIES, paintLivery, A } from '/shared/filing/items.js';
 import { slotLocal } from '/shared/filing/cabinet.js';
@@ -15,6 +19,7 @@ import { slotLocal } from '/shared/filing/cabinet.js';
 const UP = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+export const LOOSE_MUL = 2.2;
 
 // Per shape: body radius (for lying down), neck base/top heights, label spot.
 export const SHAPE = [
@@ -97,8 +102,10 @@ export function cabMatrix(cab, out = new THREE.Matrix4()) {
 export function buildItems(scene, filing, { anchorOf }) {
   const N = filing.items.length;
   const attrs = filing.items;
-  const glassMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap, transparent: true, opacity: 0.42, depthWrite: false });
-  const solidMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap });
+  const glassMat = liftMaterial(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap, transparent: true, opacity: 0.42, depthWrite: false }));
+  const solidMat = liftMaterial(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap }));
+  // Per item 0..1: how much of the brightness floor it gets (shared by every layer).
+  const lift = new THREE.InstancedBufferAttribute(new Float32Array(N), 1);
   const outline = outlineMaterial(0.008);
   const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
 
@@ -107,6 +114,7 @@ export function buildItems(scene, filing, { anchorOf }) {
   const labels = [];
   const add = (mesh) => {
     mesh.frustumCulled = false;
+    mesh.geometry.setAttribute('aLift', lift);
     for (let i = 0; i < N; i++) mesh.setMatrixAt(i, ZERO);
     scene.add(mesh);
     return mesh;
@@ -132,7 +140,7 @@ export function buildItems(scene, filing, { anchorOf }) {
   }
   const labelGeo = new THREE.PlaneGeometry(0.075, 0.062);
   for (let l = 0; l < LIVERIES.length; l++) {
-    labels[l] = add(new THREE.InstancedMesh(labelGeo, new THREE.MeshToonMaterial({ map: liveryTexture(l), gradientMap, side: THREE.DoubleSide }), N));
+    labels[l] = add(new THREE.InstancedMesh(labelGeo, liftMaterial(new THREE.MeshToonMaterial({ map: liveryTexture(l), gradientMap, side: THREE.DoubleSide })), N));
   }
   const col = new THREE.Color();
   attrs.forEach((a, i) => {
@@ -157,7 +165,7 @@ export function buildItems(scene, filing, { anchorOf }) {
     g.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(c);
   })();
-  const focusMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const focusMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   focusMesh.visible = false;
   focusMesh.renderOrder = 1;
   scene.add(focusMesh);
@@ -170,8 +178,9 @@ export function buildItems(scene, filing, { anchorOf }) {
     st: null,
     pos: new THREE.Vector3(),
     quat: new THREE.Quaternion(),
-    scale: SIZE_SCALE[a[A.size]],
-    anim: null, // { t0, dur, p0, q0, arc, spin }
+    scale: SIZE_SCALE[a[A.size]], // true size
+    mul: 1, // drawn size over true size, easing toward mulOf(it)
+    anim: null, // { t0, dur, p0, q0, arc, spin, m0 }
     override: null, // { pos, quat } while previewed in a cabinet view
     live: true,
   }));
@@ -183,6 +192,9 @@ export function buildItems(scene, filing, { anchorOf }) {
   const sv = new THREE.Vector3();
   const cabM = BUILT.cabinets.map((c) => cabMatrix(c));
   const cabQ = BUILT.cabinets.map((c) => new THREE.Quaternion().setFromAxisAngle(UP, c.ry));
+
+  // Loose and carried glassware is drawn big; shelved and previewed true size.
+  const mulOf = (it) => (!it.override && (it.st?.[0] === 0 || it.st?.[0] === 1) ? LOOSE_MUL : 1);
 
   // Where the state says item i should be (world), into tp / tq. False = hidden.
   function target(it) {
@@ -197,7 +209,7 @@ export function buildItems(scene, filing, { anchorOf }) {
       tp.set(st[1], st[2], st[3]);
       if (st[5]) {
         tq.multiply(q2.setFromAxisAngle(Z_AXIS, Math.PI / 2));
-        tp.y += SHAPE[it.a[A.shape]].r * it.scale;
+        tp.y += SHAPE[it.a[A.shape]].r * it.scale * LOOSE_MUL;
       }
       return true;
     }
@@ -207,7 +219,7 @@ export function buildItems(scene, filing, { anchorOf }) {
       anchor.updateWorldMatrix(true, false);
       anchor.matrixWorld.decompose(tp, tq, sv);
       // Hold it by the middle, not the base.
-      tp.y -= 0.12 * it.scale;
+      tp.y -= 0.12 * it.scale * LOOSE_MUL;
       return true;
     }
     const c = BUILT.cabinets[st[1]];
@@ -225,7 +237,7 @@ export function buildItems(scene, filing, { anchorOf }) {
     if (!visible) {
       for (const m of [c.glass, c.stop, liquids[a[A.shape]], labels[a[A.livery]]]) m.setMatrixAt(i, ZERO);
     } else {
-      m4.compose(it.pos, it.quat, sv.setScalar(it.scale));
+      m4.compose(it.pos, it.quat, sv.setScalar(it.scale * it.mul));
       c.glass.setMatrixAt(i, m4);
       c.stop.setMatrixAt(i, m4);
       liquids[a[A.shape]].setMatrixAt(i, m4);
@@ -234,10 +246,16 @@ export function buildItems(scene, filing, { anchorOf }) {
       labels[a[A.livery]].setMatrixAt(i, m4.multiply(lm));
     }
     for (const m of [c.glass, c.stop, liquids[a[A.shape]], labels[a[A.livery]]]) m.instanceMatrix.needsUpdate = true;
+    const l = (it.mul - 1) / (LOOSE_MUL - 1);
+    if (lift.array[i] !== l) {
+      lift.array[i] = l;
+      lift.needsUpdate = true;
+    }
   }
 
   let clock = 0;
   function settle(it) {
+    it.mul = mulOf(it);
     const vis = target(it);
     it.pos.copy(tp);
     it.quat.copy(tq);
@@ -259,7 +277,7 @@ export function buildItems(scene, filing, { anchorOf }) {
       }
       const p0 = from?.pos ?? it.pos.clone();
       const q0 = from?.quat ?? it.quat.clone();
-      it.anim = { t0: clock, dur: how === 'spit' ? 0.75 : 0.32, p0: p0.clone(), q0: q0.clone(), arc: how === 'spit' ? 0.9 : 0.12, spin: how === 'spit' };
+      it.anim = { t0: clock, dur: how === 'spit' ? 0.75 : 0.32, p0: p0.clone(), q0: q0.clone(), arc: how === 'spit' ? 0.9 : 0.12, spin: how === 'spit', m0: it.mul };
     },
     // Preview pose while a cabinet view shows where it would go (null = back to state).
     setOverride(i, pos, quat) {
@@ -267,7 +285,7 @@ export function buildItems(scene, filing, { anchorOf }) {
       if (!it) return;
       const had = it.override;
       it.override = pos ? { pos: pos.clone(), quat: quat.clone() } : null;
-      if (pos || had) it.anim = { t0: clock, dur: 0.22, p0: it.pos.clone(), q0: it.quat.clone(), arc: 0.03 };
+      if (pos || had) it.anim = { t0: clock, dur: 0.22, p0: it.pos.clone(), q0: it.quat.clone(), arc: 0.03, m0: it.mul };
     },
     slotPose(c, s) {
       const cab = BUILT.cabinets[c];
@@ -315,10 +333,12 @@ export function buildItems(scene, filing, { anchorOf }) {
           it.pos.y += Math.sin(Math.PI * k) * A0.arc;
           it.quat.copy(A0.q0).slerp(tq, e);
           if (A0.spin && k < 1) it.quat.multiply(q2.setFromAxisAngle(Z_AXIS, k * Math.PI * 3));
+          it.mul = A0.m0 + (mulOf(it) - A0.m0) * e;
           if (k >= 1) it.anim = null;
         } else {
           it.pos.copy(tp);
           it.quat.copy(tq);
+          it.mul = mulOf(it);
         }
         write(it, vis);
       }

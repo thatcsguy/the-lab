@@ -16,8 +16,9 @@ export const CAB_REACH = 1.6;
 const SLACK = 0.75; // network lag allowance on top of the client's reach
 
 export class FilingManager {
-  constructor({ send, broadcast, log = () => {}, onChange = () => {} }) {
+  constructor({ send, broadcast, log = () => {}, onChange = () => {}, busyElse = () => false }) {
     this.send = send;
+    this.busyElse = busyElse; // (x, z) => true where something else (a pile of books) already lies
     this.broadcast = broadcast;
     this.log = log;
     this.onChange = onChange;
@@ -80,12 +81,15 @@ export class FilingManager {
     this.set(i, [1, player.id]);
   }
 
-  drop(player) {
+  // Set the held item down in front of you (or beside you, `side` = 1, when
+  // you're about to step up to a station).
+  drop(player, side = 0) {
     const i = player.holding;
     if (i == null) return;
     player.holding = null;
-    const fx = player.x - Math.sin(player.yaw) * 0.6;
-    const fz = player.z - Math.cos(player.yaw) * 0.6;
+    const yaw = (player.yaw ?? 0) + (side ? -Math.PI / 2 : 0);
+    const fx = player.x - Math.sin(yaw) * 0.6;
+    const fz = player.z - Math.cos(yaw) * 0.6;
     const p = this.floorSpot(fx, fz, player.x, player.z);
     this.set(i, [0, round(p.x), 0, round(p.z), round(player.yaw + (this.r() - 0.5)), 0]);
   }
@@ -133,7 +137,8 @@ export class FilingManager {
   floorSpot(x, z, fx, fz) {
     const grid = BUILT.grid;
     const reach = BUILT.reach;
-    const looseNear = (px, pz) => this.state.some((st) => st[0] === 0 && Math.hypot(st[1] - px, st[3] - pz) < 0.28);
+    // Loose items are drawn 2.2 times true size (items.js), so they want more room.
+    const looseNear = (px, pz) => this.busyElse(px, pz) || this.state.some((st) => st[0] === 0 && Math.hypot(st[1] - px, st[3] - pz) < 0.5);
     for (let ring = 0; ring < 14; ring++) {
       const rad = ring * 0.2;
       const n = ring === 0 ? 1 : 8 + ring * 2;

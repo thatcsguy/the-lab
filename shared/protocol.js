@@ -5,8 +5,10 @@
 //   { t: 'state', x, y, z, yaw }            own pose, ~NET.sendHz times a second
 //   { t: 'event', kind, data }              discrete action (button press, emote, puzzle moves)
 //       puz.claim { s }  /  puz.move { s, m }  /  puz.release {}   (s = station index)
-//       fil.take { i }  /  fil.drop {}  /  fil.place { c, s }
+//       fil.take { i }  /  fil.drop { side? }  /  fil.place { c, s }
 //       lib.take { b }  /  lib.place { b, c, s }  /  lib.pull { c, s }   (b = book, c = bookcase)
+//       lib.drop { side? }   put the whole carried stack down as a floor pile, 0.7 m in
+//                            front of you (side: 1 = beside you, before stepping up to a station)
 //
 // Server -> client
 //   { t: 'welcome', id, time, players, world, stations }  reply to hello; players = [PlayerInfo],

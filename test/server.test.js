@@ -324,3 +324,45 @@ test('filing: welcome hides the rules; take, drop, wrong spits, right shelves, r
   a.send({ t: 'event', kind: 'dev.reset' });
   a.close();
 });
+
+test('library: G drops the stack where you stand, the other player sees the pile, F at a station works after', async () => {
+  const { BUILT } = await import('../shared/lab-layout.js');
+  const a = await client('Reader');
+  const b = await client('Watcher');
+  const wa = await a.wait((m) => m.t === 'welcome');
+  await b.wait((m) => m.t === 'welcome');
+  const st = wa.library.st;
+  const tp = (c, x, z, yaw = 0) => c.send({ t: 'event', kind: 'dev.teleport', data: { x, z, yaw } });
+  const libMsg = (c, pred) => c.wait((m) => m.t === 'lib' && m.u && pred(m), 3000);
+  // The top book of some pile on the floor.
+  const top = st.findIndex((s, i) => s[0] === 0 && s[2] < 0.5 && !st.some((o, j) => j !== i && o[0] === 0 && o[2] > s[2] && Math.hypot(o[1] - s[1], o[3] - s[3]) < 0.16));
+  tp(a, st[top][1] + 0.4, st[top][3]);
+  await a.wait((m) => m.t === 'correct');
+  a.send({ t: 'event', kind: 'lib.take', data: { b: top } });
+  await libMsg(a, (m) => m.u.some((u) => u[0] === top && u[1] === 1));
+
+  // Carry it to a station and put it down there: lib.drop then puz.claim, in that order.
+  const stn = STATIONS.find((s) => s.type === 'shards') ?? STATIONS[1];
+  tp(a, stn.stand.x, stn.stand.z, stn.stand.yaw);
+  await new Promise((r) => setTimeout(r, 150));
+  a.msgs.length = 0;
+  b.msgs.length = 0;
+  a.send({ t: 'event', kind: 'lib.drop', data: { side: 1 } });
+  a.send({ t: 'event', kind: 'puz.claim', data: { s: stn.idx } });
+  const open = await a.wait((m) => m.t === 'puz' && m.s === stn.idx && (m.open || m.err), 5000);
+  assert.ok(open.open && !open.err, `claim: ${open.err}`);
+  const seen = await libMsg(b, (m) => m.u.some((u) => u[0] === top && u[1] === 0));
+  const d = seen.u.find((u) => u[0] === top);
+  assert.ok(BUILT.reach[BUILT.grid.idx(d[2], d[4])], 'pile on a walkable spot');
+  assert.ok(Math.hypot(d[2] - stn.stand.x, d[4] - stn.stand.z) < 4);
+  a.send({ t: 'event', kind: 'puz.release' });
+
+  // And it can be picked up again.
+  tp(a, d[2] + 0.4, d[4]);
+  await new Promise((r) => setTimeout(r, 150));
+  a.send({ t: 'event', kind: 'lib.take', data: { b: top } });
+  await libMsg(b, (m) => m.u.some((u) => u[0] === top && u[1] === 1));
+  a.send({ t: 'event', kind: 'dev.reset' });
+  a.close();
+  b.close();
+});

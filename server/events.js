@@ -54,8 +54,8 @@ export const eventHandlers = {
     if (isIdx(data?.i)) ctx.filing.take(player, data.i);
   },
 
-  'fil.drop'(ctx, player) {
-    ctx.filing.drop(player);
+  'fil.drop'(ctx, player, data) {
+    ctx.filing.drop(player, data?.side ? 1 : 0);
   },
 
   'fil.place'(ctx, player, data) {
@@ -74,6 +74,10 @@ export const eventHandlers = {
 
   'lib.pull'(ctx, player, data) {
     if (isIdx(data?.c) && isIdx(data?.s)) ctx.library.pull(player, data.c, data.s);
+  },
+
+  'lib.drop'(ctx, player, data) {
+    ctx.library.drop(player, data?.side ? 1 : 0);
   },
 
   'dev.lib'(ctx, player, data) {

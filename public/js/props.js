@@ -590,10 +590,10 @@ function fuseProp(big, n) {
   messA.disc(0.35, '#2a2420', { x: 0.1, y: 0.007, z: d / 2 + 0.35, sx: 1.4 }, 14);
   // Mess B: wires spilling out of the bottom and down to the floor.
   const messB = new Kit();
-  const wcol = ['#d8452f', '#2b5fbf', '#e8c15a', '#1b1f22'];
+  // Plain cable, as on the Patch Panel: no puzzle colours outside the puzzles.
   for (let i = 0; i < 4; i++) {
     const x0 = (i - 1.5) * 0.08;
-    messB.tube([[x0, y0 + 0.02, 0.0], [x0 + (r() - 0.5) * 0.2, y0 - 0.3, 0.12], [x0 + (r() - 0.5) * 0.4, 0.25, 0.25 + r() * 0.15], [x0 + (r() - 0.5) * 0.6, 0.01, 0.4 + r() * 0.3]], 0.008, wcol[i], {}, 16);
+    messB.tube([[x0, y0 + 0.02, 0.0], [x0 + (r() - 0.5) * 0.2, y0 - 0.3, 0.12], [x0 + (r() - 0.5) * 0.4, 0.25, 0.25 + r() * 0.15], [x0 + (r() - 0.5) * 0.6, 0.01, 0.4 + r() * 0.3]], 0.008, CABLE, {}, 16);
   }
   // Mess C: "out of order" tape across the front (hidden while you work it).
   const messC = new Kit();

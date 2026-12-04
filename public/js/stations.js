@@ -103,8 +103,9 @@ const grimeTexture = () =>
     }
   });
 
-// Wordless "F" keycap shown over a station you can work on.
-function keycapSprite() {
+// Wordless keycap shown over a station you can work on ("F"), or over one you
+// could work on once your hands are free ("G": put down what you carry).
+function keycapSprite(label = 'F') {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d');
@@ -122,7 +123,7 @@ function keycapSprite() {
   g.font = '900 30px ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText('F', 32, 30);
+  g.fillText(label, 32, 30);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false }));
@@ -336,9 +337,11 @@ export function buildStations(scene) {
   const steps = new Array(N).fill(0);
   const occ = new Array(N).fill(0);
   const occColor = new Array(N).fill(null);
-  const cue = keycapSprite();
-  cue.visible = false;
-  scene.add(cue);
+  const cues = { F: keycapSprite('F'), G: keycapSprite('G') };
+  for (const c of Object.values(cues)) {
+    c.visible = false;
+    scene.add(c);
+  }
   const pops = new Map(); // idx -> start time
   const col = new THREE.Color();
   const near = new Array(N).fill(false); // beacon hidden because the camera is right on it
@@ -477,10 +480,12 @@ export function buildStations(scene) {
       setStation(idx, steps[idx], occ[idx], occColor[idx]);
       flush();
     },
-    // The F keycap over a usable station or button (null hides it).
-    setCue(pos) {
-      cue.visible = !!pos;
-      if (pos) cue.position.copy(pos);
+    // The F (or G) keycap over a usable station or button (null hides it).
+    setCue(pos, key = 'F') {
+      for (const [k, c] of Object.entries(cues)) {
+        c.visible = !!pos && k === key;
+        if (c.visible) c.position.copy(pos);
+      }
     },
     steps,
     occ,

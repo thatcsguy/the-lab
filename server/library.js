@@ -4,17 +4,22 @@
 // A book in its exact slot is locked in place.
 //
 // Book state, as sent to clients:
-//   [0, x, y, z, ry]   lying flat somewhere in the lab (piles stack up in y)
+//   [0, x, y, z, ry]   lying flat somewhere in the lab (piles stack up in y;
+//                      loose books are drawn LOOSE_SCALE times true size, so
+//                      each one adds t x LOOSE_SCALE to its pile)
 //   [1, playerId, k]   carried, k-th from the bottom of that player's stack
 //   [2, case, slot]    standing on a shelf (or a trolley)
 import { BUILT } from '../shared/lab-layout.js';
 import { BOOKS, SERIES } from '../shared/library/catalogue.js';
-import { caseSlots, STACK_MAX } from '../shared/library/shelf.js';
+import { caseSlots, STACK_MAX, LOOSE_SCALE, PILE_R } from '../shared/library/shelf.js';
 import { rng } from '../shared/rng.js';
 
 export const TAKE_REACH = 1.6;
 export const CASE_REACH = 1.6;
 const SLACK = 0.75;
+// How far in front of you a dropped stack lands, and how much clear floor a pile wants.
+export const DROP_AHEAD = 0.7;
+export const PILE_CLEAR = 0.75;
 
 // Slot tables, and every book's home (case, slot).
 export const CASE_SLOTS = BUILT.bookcases.map((c) => caseSlots(c));
@@ -24,8 +29,9 @@ CASE_SLOTS.forEach((slots, c) => slots.forEach((s, k) => s.home >= 0 && (HOME[s.
 export const isHome = (b, c, s) => HOME[b] && HOME[b].c === c && HOME[b].s === s;
 
 export class LibraryManager {
-  constructor({ send, broadcast, log = () => {}, onChange = () => {}, players = null }) {
+  constructor({ send, broadcast, log = () => {}, onChange = () => {}, players = null, busyElse = () => false }) {
     this.send = send;
+    this.busyElse = busyElse; // (x, z) => true where something else (a bottle) already lies
     this.broadcast = broadcast;
     this.log = log;
     this.onChange = onChange;
@@ -55,7 +61,7 @@ export class LibraryManager {
       for (let n = 0; n < spot.n && k < loose.length; n++) {
         const b = loose[k++];
         this.state[b] = [0, round(spot.x + (r() - 0.5) * 0.04), round(y), round(spot.z + (r() - 0.5) * 0.04), round(spot.ry + (r() - 0.5) * 0.9)];
-        y += BOOKS[b].t;
+        y += BOOKS[b].t * LOOSE_SCALE;
       }
     }
     this.initial = this.state.map((s) => [...s]);
@@ -89,7 +95,7 @@ export class LibraryManager {
   // The top book of a pile is the only one you can lift.
   onTop(b) {
     const st = this.state[b];
-    return !this.state.some((o, i) => i !== b && o[0] === 0 && o[2] > st[2] + 1e-4 && Math.hypot(o[1] - st[1], o[3] - st[3]) < 0.16);
+    return !this.state.some((o, i) => i !== b && o[0] === 0 && o[2] > st[2] + 1e-4 && Math.hypot(o[1] - st[1], o[3] - st[3]) < PILE_R);
   }
 
   take(player, b) {
@@ -155,23 +161,38 @@ export class LibraryManager {
     return { shelved, total: BOOKS.length - this.preshelved.size };
   }
 
-  // A player left: their stack goes down in a pile where they stood.
-  onLeave(player) {
+  // Put a whole stack down as a pile at (x, z) on the floor, bottom book first.
+  pileAt(player, p) {
     const stack = this.stackOf(player);
-    if (!stack.length) return;
-    const p = this.floorSpot(player.x, player.z);
     let y = 0;
     const ry = player.yaw ?? 0;
     for (const b of stack.splice(0)) {
       this.set(b, [0, round(p.x + (this.r() - 0.5) * 0.04), round(y), round(p.z + (this.r() - 0.5) * 0.04), round(ry + (this.r() - 0.5) * 0.8)]);
-      y += BOOKS[b].t;
+      y += BOOKS[b].t * LOOSE_SCALE;
     }
   }
 
-  floorSpot(x, z) {
+  // G: set the stack you carry down on the floor, just in front of you (or
+  // beside you, `side` = 1, when you're about to step up to a station).
+  drop(player, side = 0) {
+    const stack = this.stackOf(player);
+    if (!stack.length || player.station != null) return;
+    const yaw = (player.yaw ?? 0) + (side ? -Math.PI / 2 : 0);
+    const p = this.floorSpot(player.x - Math.sin(yaw) * DROP_AHEAD, player.z - Math.cos(yaw) * DROP_AHEAD, player.x, player.z);
+    this.pileAt(player, p);
+  }
+
+  // A player left: their stack goes down in a pile where they stood.
+  onLeave(player) {
+    if (!this.stackOf(player).length) return;
+    this.pileAt(player, this.floorSpot(player.x, player.z));
+  }
+
+  // A clear, walkable floor spot near (x, z); (fx, fz) if there is none.
+  floorSpot(x, z, fx = x, fz = z) {
     const grid = BUILT.grid;
     const reach = BUILT.reach;
-    const busy = (px, pz) => this.state.some((st) => st[0] === 0 && Math.hypot(st[1] - px, st[3] - pz) < 0.4);
+    const busy = (px, pz) => this.busyElse(px, pz) || this.state.some((st) => st[0] === 0 && Math.hypot(st[1] - px, st[3] - pz) < PILE_CLEAR);
     for (let ring = 0; ring < 14; ring++) {
       const rad = ring * 0.25;
       const n = ring === 0 ? 1 : 8 + ring * 2;
@@ -184,7 +205,24 @@ export class LibraryManager {
         return { x: px, z: pz };
       }
     }
-    return { x, z };
+    return { x: fx, z: fz };
+  }
+
+  // Piles saved before loose books were drawn bigger sit too low: stack each
+  // pile again from its bottom book up.
+  settlePiles() {
+    const piles = [];
+    const loose = this.state.map((st, b) => b).filter((b) => this.state[b][0] === 0).sort((a, b) => this.state[a][2] - this.state[b][2]);
+    for (const b of loose) {
+      const st = this.state[b];
+      const pile = piles.find((p) => Math.hypot(p.x - st[1], p.z - st[3]) < PILE_R && st[2] < p.y + 0.3);
+      if (!pile) {
+        piles.push({ x: st[1], z: st[3], y: st[2] + BOOKS[b].t * LOOSE_SCALE });
+        continue;
+      }
+      if (Math.abs(st[2] - pile.y) > 1e-3) this.state[b] = [0, st[1], round(pile.y), st[3], st[4]];
+      pile.y += BOOKS[b].t * LOOSE_SCALE;
+    }
   }
 
   flush() {
@@ -226,7 +264,7 @@ export class LibraryManager {
         const z = round(p?.z ?? this.initial[b][3]);
         const key = `${x},${z}`;
         const y = heights.get(key) ?? 0.001;
-        heights.set(key, y + BOOKS[b].t);
+        heights.set(key, y + BOOKS[b].t * LOOSE_SCALE);
         s = [0, x, round(y), z, 0];
       }
       if (JSON.stringify(s) !== JSON.stringify(this.initial[b])) out[b] = s;
@@ -255,6 +293,7 @@ export class LibraryManager {
       this.state[b] = st;
       n++;
     }
+    this.settlePiles();
     this.log(`[library] restored ${n} books`);
   }
 }

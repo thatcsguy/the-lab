@@ -8,11 +8,12 @@
 //   Left + Right   run forward
 //   Wheel          zoom
 //   Space          jump
+//   F / G          use / put down what you carry (one-shot, read by main.js)
 import { MOVE, PLAYER_RADIUS, clampToRoom, hitsCollider, groundHeight, wrapAngle } from '/shared/lab-layout.js';
 
 const MOUSE_SENS = 0.005;
 // Keys reported once per press (movement keys too: they step you away from a station).
-const ONE_SHOT = new Set(['KeyF', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+const ONE_SHOT = new Set(['KeyF', 'KeyG', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 const PITCH_MIN = -0.35;
 const PITCH_MAX = 1.35;
 const ZOOM_MIN = 1.5;

@@ -1634,7 +1634,7 @@ function wallArt(scene) {
     P(maxX - E, z + 3, -Math.PI / 2);
   }
   // The only place the controls are explained: a pictogram notice facing spawn.
-  add(wallDecal(1.5, 1.05, staffNotice, 256, false), 0, 1.2, 10.17, 0);
+  add(wallDecal(1.5, 1.3, staffNotice, 256, false), 0, 1.32, 10.17, 0);
 }
 
 // ---- Gothic windows high on the outer walls, and moonlight falling in ----------
@@ -1844,14 +1844,15 @@ function gothicWindows(scene) {
 
 // Pictograms only: keys and mice next to what they do.
 function staffNotice(g, W, H) {
-  const u = W / 150; // drawing units: the notice is 150 x 105
+  const u = W / 150; // drawing units: the notice is 150 x 130
+  const NH = H / u;
   g.save();
   g.scale(u, u);
   g.fillStyle = PAPER;
-  g.fillRect(0, 0, 150, 105);
+  g.fillRect(0, 0, 150, NH);
   g.strokeStyle = INK;
   g.lineWidth = 1.6;
-  g.strokeRect(1, 1, 148, 103);
+  g.strokeRect(1, 1, 148, NH - 2);
   g.fillStyle = '#5a2a22';
   g.fillRect(1, 1, 148, 15);
   g.fillStyle = PAPER;
@@ -1935,6 +1936,35 @@ function staffNotice(g, W, H) {
       g.lineTo(x - 4, y - 8);
       g.moveTo(x, y - 4);
       g.lineTo(x + 4, y - 8);
+    } else if (pose === 'drop') {
+      // Bending to set a stack of books down by its feet.
+      g.moveTo(x, y + 1);
+      g.lineTo(x - 2, y + 7);
+      g.moveTo(x, y + 1);
+      g.lineTo(x + 2, y + 7);
+      g.moveTo(x, y - 4);
+      g.lineTo(x + 5, y + 2);
+      g.stroke();
+      const books = ['#5a2338', '#1f4a6e', '#6b7a3a', '#8a5a2a'];
+      books.forEach((c, i) => {
+        g.fillStyle = c;
+        g.strokeStyle = INK;
+        g.lineWidth = 0.6;
+        const bx = x + 7 + (i % 2 ? 0.8 : -0.6);
+        const by = y + 7 - (i + 1) * 2.6;
+        g.fillRect(bx, by, 9, 2.4);
+        g.strokeRect(bx, by, 9, 2.4);
+      });
+      g.lineWidth = 1.6;
+      g.strokeStyle = INK;
+      // A dotted drop line from the hand to the pile.
+      g.setLineDash([0.8, 1.2]);
+      g.beginPath();
+      g.moveTo(x + 11, y - 6);
+      g.lineTo(x + 11, y - 3.5);
+      g.stroke();
+      g.setLineDash([]);
+      return;
     } else if (pose === 'wave') {
       g.moveTo(x, y + 1);
       g.lineTo(x - 2, y + 7);
@@ -2010,6 +2040,27 @@ function staffNotice(g, W, H) {
   key(86, 86, 'F');
   arrow(101, 91);
   figure(118, 94, 'work');
+  // Bottom row: G sets down what you carry, anywhere.
+  g.strokeStyle = INK;
+  g.lineWidth = 0.5;
+  g.beginPath();
+  g.moveTo(10, 105);
+  g.lineTo(140, 105);
+  g.stroke();
+  key(24, 110, 'G');
+  arrow(50, 115);
+  figure(66, 118, 'drop');
+  // ...or the bottle, set down beside them.
+  g.fillStyle = '#3f86e0';
+  g.strokeStyle = INK;
+  g.lineWidth = 0.7;
+  g.beginPath();
+  g.arc(90, 121.4, 3.6, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.fillStyle = '#e6dcc0';
+  g.fillRect(88.8, 113.8, 2.4, 4.2);
+  g.strokeRect(88.8, 113.8, 2.4, 4.2);
   g.restore();
   age(g, W, H, 7);
 }

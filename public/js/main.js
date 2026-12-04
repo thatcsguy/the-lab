@@ -608,6 +608,12 @@ function leaveCabinet() {
 
 // What F would do right now, standing where you are.
 function fAction(near, nearButton) {
+  const workable = near && stations.steps[near.idx] < 10;
+  const nearStand = workable && Math.hypot(me.x - near.stand.x, me.z - near.stand.z) < 1.0;
+  // Hands full at a free station: F sets what you carry down beside you and steps up.
+  const free = nearStand && !stations.occ[near.idx];
+  if (free && myStack().length) return { kind: 'station', s: near, drop: 'lib' };
+  if (free && fil && me.holding >= 0) return { kind: 'station', s: near, drop: 'fil' };
   if (fil && me.holding >= 0) {
     const c = nearestCabinet(true);
     return c >= 0 ? { kind: 'cab', c } : { kind: 'drop' };
@@ -623,8 +629,6 @@ function fAction(near, nearButton) {
     if (c >= 0) return { kind: 'case', c };
     return { kind: 'read' };
   }
-  const workable = near && stations.steps[near.idx] < 10;
-  const nearStand = workable && Math.hypot(me.x - near.stand.x, me.z - near.stand.z) < 1.0;
   if (nearStand) return { kind: 'station', s: near };
   // Whichever loose thing is nearer: a bit of glassware or a book.
   const it = fil ? fil.items.nearestLoose(me.x, me.z, me.yaw, TAKE_REACH) : -1;
@@ -718,6 +722,17 @@ let takeSeen = 0;
 try {
   takeSeen = Number(localStorage.getItem('lab.takeSeen')) || 0;
 } catch {}
+let dropSeen = 0; // times you've put something down with G
+try {
+  dropSeen = Number(localStorage.getItem('lab.dropSeen')) || 0;
+} catch {}
+// G: put down what you carry, wherever you are (the whole stack of books, or the bottle).
+function dropCarried(side = 0) {
+  const kind = myStack().length ? 'lib.drop' : fil && me.holding >= 0 ? 'fil.drop' : null;
+  if (!kind) return false;
+  net.send({ t: 'event', kind, data: side ? { side: 1 } : {} });
+  return true;
+}
 function updateCue(act) {
   fil?.items.setFocus(act?.kind === 'take' && camMode.k < 0.05 ? act.i : -1);
   lib?.books.setFocus(act?.kind === 'btake' && camMode.k < 0.05 ? act.b : -1);
@@ -730,12 +745,16 @@ function updateCue(act) {
     const cab = BUILT.bookcases[act.c];
     return stations.setCue(cuePos.set(cab.x, cab.h + 0.35, cab.z));
   }
+  // Hands full at a station: G puts them down (F does too, and steps up).
+  if (act.kind === 'station' && act.drop && dropSeen < 3 && !stations.occ[act.s.idx]) {
+    return stations.setCue(cuePos.set(act.s.x, CUE_TOP[act.s.type] ?? 1.5, act.s.z), 'G');
+  }
   if (act.kind === 'station' && fSeen < 3 && !stations.occ[act.s.idx]) {
     return stations.setCue(cuePos.set(act.s.x, CUE_TOP[act.s.type] ?? 1.5, act.s.z));
   }
   if (act.kind === 'take' && takeSeen < 3) {
     const st = fil.state[act.i];
-    return stations.setCue(cuePos.set(st[1], st[2] + 0.55, st[3]));
+    return stations.setCue(cuePos.set(st[1], st[2] + 1.2, st[3])); // clear of a loose bottle at its drawn size
   }
   if (act.kind === 'cab' && me.holding >= 0 && takeSeen < 4) {
     const cab = BUILT.cabinets[act.c];
@@ -963,9 +982,17 @@ function frame() {
         if (EXIT_KEYS.has(code)) lib.read.close('user');
         continue;
       }
+      if (code === 'KeyG' && dropCarried()) {
+        try {
+          localStorage.setItem('lab.dropSeen', String(++dropSeen));
+        } catch {}
+      }
       if (code === 'KeyF' && act) {
-        if (act.kind === 'station') net.send({ t: 'event', kind: 'puz.claim', data: { s: act.s.idx } });
-        else if (act.kind === 'button') net.send({ t: 'event', kind: 'alarm.toggle' });
+        if (act.kind === 'station') {
+          // The server takes events in order: hands empty first, then the claim.
+          if (act.drop) dropCarried(1);
+          net.send({ t: 'event', kind: 'puz.claim', data: { s: act.s.idx } });
+        } else if (act.kind === 'button') net.send({ t: 'event', kind: 'alarm.toggle' });
         else if (act.kind === 'take') {
           net.send({ t: 'event', kind: 'fil.take', data: { i: act.i } });
           try {
