@@ -43,15 +43,15 @@ const SOFT_WEIGHTS = [
 const TOPS = new Set(['crate', 'crateStack', 'boxPile', 'pallet', 'drum', 'barrel', 'trolley']);
 
 // The monster's slab and machine, relative to LAYOUT.landmarks.monster.
-// Slab to jar rack 1.75 m, slab to console 1.15 m: you can walk all the way
-// round. The slab and the rack are taller than they look (the body on top,
-// the jars) so nobody hops up and stands on the patient.
+// Dais to jar rack 1.55 m; the console stands off the south-east corner: you
+// can walk all the way round. The dais and the rack are taller than they look
+// (the body on top, the jars) so nobody hops up and stands on the patient.
 export const MONSTER_PARTS = [
-  { id: 'slab', type: 'slab', x: 0, z: 0, w: 4.2, d: 1.7, h: 1.5 },
-  { id: 'pylon-w', type: 'pylon', x: -2.6, z: -2.7, w: 1.2, d: 1.2, h: 4.6 },
-  { id: 'pylon-e', type: 'pylon', x: 2.6, z: -2.7, w: 1.2, d: 1.2, h: 4.6 },
-  { id: 'jars', type: 'jarRack', x: 0, z: -2.9, w: 3.6, d: 0.6, h: 1.5 },
-  { id: 'console', type: 'switchConsole', x: 3.6, z: 0, w: 0.7, d: 1.1, h: 1.4 },
+  { id: 'slab', type: 'slab', x: 0, z: 0, w: 6.2, d: 3.1, h: 1.6 }, // the dais and the slab on it
+  { id: 'pylon-w', type: 'pylon', x: -3.8, z: -3.0, w: 1.2, d: 1.2, h: 4.6 },
+  { id: 'pylon-e', type: 'pylon', x: 3.8, z: -3.0, w: 1.2, d: 1.2, h: 4.6 },
+  { id: 'jars', type: 'jarRack', x: 0, z: -3.4, w: 3.6, d: 0.6, h: 1.5 },
+  { id: 'console', type: 'switchConsole', x: 4.3, z: 2.0, w: 0.7, d: 1.1, h: 1.4 },
 ];
 
 function pickWeighted(r, list) {

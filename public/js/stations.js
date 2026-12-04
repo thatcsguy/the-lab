@@ -15,16 +15,19 @@ const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const PIP_COUNT = 10;
 const UP = new THREE.Vector3(0, 1, 0);
 
-const RED = new THREE.Color('#c94a4a');
-const AMBER = new THREE.Color('#ffc93c');
-const GREEN = new THREE.Color('#5be37a');
+// Progress runs from a dull red through amber; a finished station keeps only a
+// small, steady brass pilot (the lab gets more powered, not more sparkly).
+const RED = new THREE.Color('#b0483a');
+const AMBER = new THREE.Color('#e0a040');
+const GREEN = new THREE.Color('#d8b070'); // the pilot (the name is kept for the callers' sake)
+const PILOT_FAR = 10; // solved pilots further than this from the camera go dark
 const UNTOUCHED = new THREE.Color('#7a3a3a'); // lamp of a station nobody has touched yet
 const NEAR_HIDE = 4; // beacons this close to the camera are hidden (the prompt says it all)
 
 export function stepColor(step, out = new THREE.Color()) {
   if (step >= 10) return out.copy(GREEN);
   const t = step / 9;
-  return t < 0.5 ? out.copy(RED).lerp(AMBER, t * 2) : out.copy(AMBER).lerp(GREEN, (t - 0.5) * 1.2);
+  return t < 0.6 ? out.copy(RED).lerp(AMBER, t / 0.6) : out.copy(AMBER).lerp(GREEN, (t - 0.6) * 0.8);
 }
 
 function canvasTexture(size, paint) {
@@ -46,36 +49,25 @@ const glowTexture = () =>
     g.fillRect(0, 0, 64, 64);
   });
 
-// Polished-floor ring under a solved station (tinted per zone via instance colour).
+// Swept, damp stone under a solved station: a soft darker patch, no ring, no glints.
 const cleanTexture = () =>
   canvasTexture(128, (g) => {
     const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grd.addColorStop(0, 'rgba(255,255,255,0.6)');
-    grd.addColorStop(0.84, 'rgba(255,255,255,0.5)');
-    grd.addColorStop(0.87, 'rgba(255,255,255,1)');
-    grd.addColorStop(0.95, 'rgba(255,255,255,1)');
-    grd.addColorStop(0.98, 'rgba(255,255,255,0)');
+    grd.addColorStop(0, 'rgba(255,255,255,0.85)');
+    grd.addColorStop(0.55, 'rgba(255,255,255,0.6)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = grd;
     g.fillRect(0, 0, 128, 128);
-    // a few sparkle glints
-    g.fillStyle = 'rgba(255,255,255,0.9)';
-    for (const [x, y, s] of [
-      [40, 44, 6],
-      [86, 70, 4],
-      [58, 92, 3],
-    ]) {
+    // Broom strokes.
+    g.globalCompositeOperation = 'destination-out';
+    g.strokeStyle = 'rgba(0,0,0,0.25)';
+    g.lineWidth = 2;
+    for (let i = 0; i < 18; i++) {
+      const y = 14 + i * 5.6;
       g.beginPath();
-      g.moveTo(x, y - s * 2);
-      g.lineTo(x + s * 0.5, y);
-      g.lineTo(x, y + s * 2);
-      g.lineTo(x - s * 0.5, y);
-      g.fill();
-      g.beginPath();
-      g.moveTo(x - s * 2, y);
-      g.lineTo(x, y + s * 0.5);
-      g.lineTo(x + s * 2, y);
-      g.lineTo(x, y - s * 0.5);
-      g.fill();
+      g.moveTo(10, y);
+      g.quadraticCurveTo(64, y + 10 * Math.sin(i), 118, y + 3);
+      g.stroke();
     }
   });
 
@@ -204,7 +196,7 @@ export function buildStations(scene) {
   );
   const shine = new THREE.InstancedMesh(
     floorQuad,
-    new THREE.MeshBasicMaterial({ map: cleanTexture(), transparent: true, opacity: 0.4, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: cleanTexture(), color: 0x0c0d10, transparent: true, opacity: 0.42, depthWrite: false }),
     N,
   );
   grime.renderOrder = shine.renderOrder = -1;
@@ -219,7 +211,7 @@ export function buildStations(scene) {
     grimeAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx + (r() - 0.5) * 0.4, 0.014, cz + (r() - 0.5) * 0.4), q.setFromAxisAngle(UP, r() * 6.28), new THREE.Vector3(gs, 1, gs * 0.8));
     // Wall-mounted boxes light their own patch of floor (fuse-areas.js): no polish ring.
     shineAt[s.idx] = s.mount === 'wall' ? ZERO : new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(3.1, 1, 3.1));
-    shine.setColorAt(s.idx, zoneColor[s.job].clone().lerp(new THREE.Color('#ffffff'), 0.55));
+    shine.setColorAt(s.idx, new THREE.Color('#ffffff'));
   }
   scene.add(grime, shine);
 
@@ -345,6 +337,7 @@ export function buildStations(scene) {
   const pops = new Map(); // idx -> start time
   const col = new THREE.Color();
   const near = new Array(N).fill(false); // beacon hidden because the camera is right on it
+  const far = new Array(N).fill(false); // a solved pilot too far off to show
   const dirty = new Set();
   let needFlush = false;
 
@@ -386,21 +379,21 @@ export function buildStations(scene) {
   function beacon(idx) {
     const step = steps[idx];
     const solved = step >= 10;
-    const hide = near[idx];
+    const hide = near[idx] || (solved && far[idx]);
     // Nobody has touched it yet: no beacon at all. The mess says "dirty"; a
     // lamp means someone has been working here.
     const off = hide || step === 0;
     if (step === 0) col.copy(UNTOUCHED);
     else stepColor(step, col);
     lamps.setColorAt(idx, col);
-    lamps.setMatrixAt(idx, off ? ZERO : m4.compose(lampAt[idx], q.identity(), tmp.setScalar(solved ? 1.5 : 1)));
+    lamps.setMatrixAt(idx, off ? ZERO : m4.compose(lampAt[idx], q.identity(), tmp.setScalar(solved ? 0.7 : 1)));
     poles.setMatrixAt(idx, off ? ZERO : poleAt[idx]);
     // Untouched stations don't glow at all; started ones glow faintly; clean ones shine.
-    const k = hide || step === 0 ? 0 : solved ? 1 : 0.22 + step * 0.03;
+    const k = hide || step === 0 ? 0 : solved ? 0.22 : 0.22 + step * 0.03;
     glowCol.set([col.r * k, col.g * k, col.b * k], idx * 3);
     for (let p = 0; p < PIP_COUNT; p++) {
       const i = idx * PIP_COUNT + p;
-      const lit = p < step && !hide;
+      const lit = p < step && !hide && !solved;
       pips.setMatrixAt(i, lit ? pipAt[i] : ZERO);
       if (lit) pips.setColorAt(i, col);
     }
@@ -497,8 +490,10 @@ export function buildStations(scene) {
         for (let idx = 0; idx < N; idx++) {
           const L = lampAt[idx];
           const isNear = idx !== keepIdx && Math.abs(L.x - camPos.x) < NEAR_HIDE && Math.abs(L.z - camPos.z) < NEAR_HIDE && L.distanceTo(camPos) < NEAR_HIDE;
-          if (isNear !== near[idx]) {
+          const isFar = !isNear && Math.abs(L.x - camPos.x) + Math.abs(L.z - camPos.z) > PILOT_FAR * 1.2 && L.distanceTo(camPos) > PILOT_FAR;
+          if (isNear !== near[idx] || isFar !== far[idx]) {
             near[idx] = isNear;
+            far[idx] = isFar;
             beacon(idx);
             needFlush = true;
           }
@@ -518,12 +513,12 @@ export function buildStations(scene) {
       }
       const now = performance.now();
       for (const [idx, t0] of pops) {
-        if (near[idx]) {
+        if (near[idx] || far[idx]) {
           pops.delete(idx);
           continue;
         }
         const k = (now - t0) / 700;
-        const s = k >= 1 ? 1.5 : 1.5 + Math.sin(k * Math.PI) * 1.4;
+        const s = k >= 1 ? 0.7 : 0.7 + Math.sin(k * Math.PI) * 0.8;
         lamps.setMatrixAt(idx, m4.compose(lampAt[idx], q.identity(), tmp.setScalar(s)));
         if (k >= 1) pops.delete(idx);
         needFlush = true;

@@ -247,7 +247,8 @@ export function buildLibrary(scene) {
     // The plaque on the crown.
     const pw = Math.min(0.92, D.w - 0.14);
     const ph = Math.min(pw * 0.3, CROWN_H(cab.kind) - 0.05);
-    const plaqueMat = new THREE.MeshToonMaterial({ gradientMap, map: canvasTex(520, 156, (g, W, H) => paintPlaque(g, cab.field, W, H)) });
+    // Transparent round the rounded brass corners; a touch dimmer than the books.
+    const plaqueMat = new THREE.MeshToonMaterial({ gradientMap, color: '#c4c0b8', alphaTest: 0.5, map: canvasTex(520, 156, (g, W, H) => paintPlaque(g, cab.field, W, H)) });
     const plaque = new THREE.Mesh(plaqueGeo, plaqueMat);
     plaque.scale.set(pw, ph, 1);
     plaque.position.set(0, (D.h + innerOf(cab.kind).y1) / 2 - 0.01, D.d / 2 + 0.006).applyMatrix4(M);

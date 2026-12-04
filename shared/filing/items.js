@@ -15,16 +15,18 @@ export const VALUES = { shape: 4, size: 3, stopper: 6, necks: 3, liquid: 6 };
 
 export const SHAPES = ['round', 'conical', 'square', 'tube'];
 export const SIZE_SCALE = [0.72, 1.0, 1.38];
-export const COLORS = ['#e8413c', '#3f86e0', '#ffd23f', '#3fbf5f', '#a35cf0', '#ff8a2a'];
+// Apothecary tones (oxblood, cobalt, tincture yellow, bile green, laudanum
+// violet, rust orange): muted, but still six colours you can tell apart.
+export const COLORS = ['#b03a30', '#3d6db0', '#d8b23a', '#5f9a3e', '#8a52a8', '#cc6e2a'];
 
 // Catalogue tags: a glyph on a coloured card. Cabinet i wears LIVERIES[i] as
 // its crest, and every item that belongs in it carries the same tag.
 export const GLYPHS = ['circle', 'triangle', 'square', 'diamond', 'star', 'crescent', 'cross'];
 export const CARDS = [
-  { bg: '#f4efe2', ink: '#16211d' },
-  { bg: '#d8433b', ink: '#fff8ec' },
-  { bg: '#2f6fc4', ink: '#fff8ec' },
-  { bg: '#1f2522', ink: '#ffd23f' },
+  { bg: '#d6cbb0', ink: '#1e1a14' }, // bone enamel
+  { bg: '#8e3229', ink: '#e8dcc0' }, // oxblood
+  { bg: '#2f4c78', ink: '#e8dcc0' }, // indigo
+  { bg: '#1f2220', ink: '#c9a04a' }, // black and brass
 ];
 export const LIVERIES = [
   [4, 3], [0, 0], [1, 1], [2, 2], [3, 0], [5, 2], [6, 1], [0, 3], [1, 0], [2, 1], [3, 2], [5, 3], [6, 0],

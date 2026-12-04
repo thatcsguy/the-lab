@@ -143,20 +143,27 @@ function decanting(n) {
   for (let i = 0; i < m; i++) decantLiquid(mixed, geos, layers.slice(i * 4, i * 4 + 4).map((c) => new THREE.Color(C[c])), decantSlotX(n, i));
 
   // Mess A: puddles on the bench and the floor, drips down the bench front.
-  const messA = new Kit()
-    .disc(0.28, C[0], { x: 0.25, y: y0 + 0.006, z: 0.25, sz: 0.7 })
-    .disc(0.5, C[3], { x: -0.3, y: 0.008, z: 0.95, sx: 1.2 })
-    .disc(0.22, C[3], { x: 0.25, y: 0.009, z: 1.25 })
-    .disc(0.12, C[1], { x: 0.55, y: 0.01, z: 0.75 })
-    .box(0.06, 0.5, 0.01, C[0], { x: 0.3, y: y0 - 0.5, z: 0.455 })
-    .box(0.05, 0.3, 0.01, C[3], { x: -0.35, y: y0 - 0.3, z: 0.455 });
+  // Spills: the liquid gone dark on the stone, with a wet highlight at the edge.
+  const wet = (k, r, c, o) => {
+    k.disc(r * 1.05, '#8a877c', { ...o, y: o.y - 0.0025 });
+    k.disc(r, new THREE.Color(c).lerp(new THREE.Color('#15120f'), 0.55), o);
+    return k;
+  };
+  const messA = new Kit();
+  wet(messA, 0.28, C[0], { x: 0.25, y: y0 + 0.006, z: 0.25, sz: 0.7 });
+  wet(messA, 0.5, C[3], { x: -0.3, y: 0.008, z: 0.95, sx: 1.2 });
+  wet(messA, 0.22, C[3], { x: 0.25, y: 0.009, z: 1.25 });
+  wet(messA, 0.12, C[1], { x: 0.55, y: 0.01, z: 0.75 });
+  messA
+    .box(0.06, 0.5, 0.01, new THREE.Color(C[0]).lerp(new THREE.Color('#15120f'), 0.5), { x: 0.3, y: y0 - 0.5, z: 0.455 })
+    .box(0.05, 0.3, 0.01, new THREE.Color(C[3]).lerp(new THREE.Color('#15120f'), 0.5), { x: -0.35, y: y0 - 0.3, z: 0.455 });
 
   // Mess B: a knocked-over flask, a stray beaker with stirring rods, and a
   // pile of dirty glassware on the floor.
   const messB = new Kit()
     .cyl(0.05, 0.16, 0.26, GLASS, { x: 0.0, y: y0 + 0.13, z: 0.27, rz: Math.PI / 2, center: true }, 12)
     .cyl(0.045, 0.045, 0.12, GLASS, { x: -0.19, y: y0 + 0.13, z: 0.27, rz: Math.PI / 2, center: true }, 8)
-    .disc(0.2, C[4], { x: 0.12, y: y0 + 0.007, z: 0.3, sx: 1.4 })
+    .disc(0.2, new THREE.Color(C[4]).lerp(new THREE.Color('#15120f'), 0.55), { x: 0.12, y: y0 + 0.007, z: 0.3, sx: 1.4 })
     .cyl(0.08, 0.07, 0.16, GLASS, { x: -w / 2 + 0.05, y: y0, z: 0.25 }, 12)
     .box(0.01, 0.01, 0.3, STEEL, { x: 0.45, y: y0 + 0.005, z: 0.3, ry: 0.6 })
     .box(0.01, 0.01, 0.3, STEEL, { x: 0.4, y: y0 + 0.005, z: 0.32, ry: -0.3 });
@@ -279,23 +286,23 @@ function shards() {
   const base = new Kit();
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) base.box(0.06, H - 0.05, 0.06, STEEL_DARK, { x: sx * 0.64, z: sz * 0.39 });
   base
-    .box(1.4, 0.08, 0.9, '#5a6878', { y: H - 0.08 })
-    .box(1.3, 0.04, 0.8, '#3b4552', { y: 0.2 })
-    .box(1.44, 0.03, 0.06, '#7f8d9c', { y: H - 0.01, z: 0.42 })
-    .box(1.44, 0.03, 0.06, '#7f8d9c', { y: H - 0.01, z: -0.42 })
-    // a dustpan and brush hanging on the side
-    .box(0.02, 0.22, 0.18, '#e0503a', { x: 0.71, y: 0.45 });
+    .box(1.4, 0.08, 0.9, '#4a3220', { y: H - 0.08 })
+    .box(1.3, 0.04, 0.8, '#3a2617', { y: 0.2 })
+    .box(1.44, 0.03, 0.06, '#6a5232', { y: H - 0.01, z: 0.42 })
+    .box(1.44, 0.03, 0.06, '#6a5232', { y: H - 0.01, z: -0.42 })
+    // a tin dustpan hanging on the side
+    .box(0.02, 0.22, 0.18, '#4a4640', { x: 0.71, y: 0.45 });
 
   // Unlit glowing glass top.
-  const glow = new Kit({ grade: false }).box(1.24, 0.012, 0.74, '#a9c4cc', { y: H }); // dimmer than it was: the hall is dark
+  const glow = new Kit({ grade: false }).box(1.24, 0.012, 0.74, '#3a3128', { y: H }); // blackened slate in a dim lamp pool, not a lightbox
 
   const r = rng(5);
-  const SHARD = '#bfe9ff';
+  const SHARD = '#7f9a78'; // smoky green bottle glass
   const messA = new Kit({ grade: false });
   for (let i = 0; i < 18; i++) {
     const a = r() * Math.PI * 2;
     const d = 0.55 + r() * 0.7;
-    messA.shard(shardPoly(r, 0.06 + r() * 0.1), 0.012, i % 3 ? SHARD : '#ffffff', { x: Math.cos(a) * d * 1.2, y: 0.005, z: Math.sin(a) * d * 0.9 + 0.35 });
+    messA.shard(shardPoly(r, 0.06 + r() * 0.1), 0.012, i % 3 ? SHARD : '#a8925e', { x: Math.cos(a) * d * 1.2, y: 0.005, z: Math.sin(a) * d * 0.9 + 0.35 });
   }
   const messB = new Kit({ grade: false });
   for (let i = 0; i < 8; i++) messB.shard(shardPoly(r, 0.06 + r() * 0.05), 0.012, SHARD, { x: -0.5 + r(), y: H + 0.01, z: -0.25 + r() * 0.5 });
@@ -309,9 +316,9 @@ function shards() {
   // Clean: the flask, whole again, with a ribbon of green liquid.
   const clean = new Kit({ grade: false })
     .cyl(0.06, 0.18, 0.26, SHARD, { x: -0.37, y: H + 0.01, z: 0.03 }, 16)
-    .cyl(0.12, 0.18, 0.1, '#5fd35f', { x: -0.37, y: H + 0.012, z: 0.03, sx: 1.04, sz: 1.04 }, 16)
+    .cyl(0.12, 0.18, 0.1, '#6a7a3a', { x: -0.37, y: H + 0.012, z: 0.03, sx: 1.04, sz: 1.04 }, 16)
     .cyl(0.055, 0.055, 0.14, SHARD, { x: -0.37, y: H + 0.27, z: 0.03 }, 12)
-    .torus(0.058, 0.012, '#e8f8ff', { x: -0.37, y: H + 0.41, z: 0.03, rx: Math.PI / 2 }, Math.PI * 2, 14);
+    .torus(0.058, 0.012, '#c8d0b8', { x: -0.37, y: H + 0.41, z: 0.03, rx: Math.PI / 2 }, Math.PI * 2, 14);
 
   return { base: base.build(), mess: [messA.build(), messB.build(), messC.build()], clean: clean.build(), glow: glow.build() };
 }

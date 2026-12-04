@@ -40,10 +40,10 @@ function paintGlass(poly, shape, edges = true) {
   g.clip();
   path(g, shape);
   g.clip();
-  g.fillStyle = 'rgba(120, 186, 212, 0.62)';
+  g.fillStyle = 'rgba(92, 122, 84, 0.78)'; // smoky green bottle glass
   g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
   // Diagonal highlight band.
-  g.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  g.fillStyle = 'rgba(255, 246, 220, 0.22)';
   g.beginPath();
   g.moveTo(150 * K, 30 * K);
   g.lineTo(170 * K, 30 * K);
@@ -58,21 +58,21 @@ function paintGlass(poly, shape, edges = true) {
   for (let x = 0; x <= 200; x += 4) g.lineTo(x * K, (150 + 6 * Math.sin(x / 28)) * K);
   g.lineTo(200 * K, 400 * K);
   g.closePath();
-  g.fillStyle = 'rgba(95, 211, 95, 0.28)';
+  g.fillStyle = 'rgba(150, 120, 50, 0.4)'; // a dried amber tincture
   g.fill();
   g.restore();
   g.beginPath();
   for (let x = 0; x <= 200; x += 4) g.lineTo(x * K, (150 + 6 * Math.sin(x / 28)) * K);
   g.lineWidth = 2.5;
-  g.strokeStyle = 'rgba(40, 130, 60, 0.7)';
+  g.strokeStyle = 'rgba(200, 160, 80, 0.75)';
   g.stroke();
   // A frosted hazard label (a pictogram, no words).
   g.beginPath();
   g.roundRect(102 * K, 160 * K, 38 * K, 48 * K, 6);
-  g.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  g.fillStyle = 'rgba(214, 200, 166, 0.8)';
   g.fill();
   g.lineWidth = 2;
-  g.strokeStyle = 'rgba(20, 60, 74, 0.6)';
+  g.strokeStyle = 'rgba(40, 30, 20, 0.6)';
   g.stroke();
   g.beginPath();
   g.moveTo(121 * K, 168 * K);
@@ -80,15 +80,15 @@ function paintGlass(poly, shape, edges = true) {
   g.lineTo(108 * K, 192 * K);
   g.closePath();
   g.lineWidth = 3;
-  g.strokeStyle = 'rgba(200, 120, 20, 0.9)';
+  g.strokeStyle = 'rgba(140, 50, 30, 0.95)';
   g.stroke();
   g.beginPath();
   g.arc(121 * K, 186 * K, 2.5, 0, Math.PI * 2);
-  g.fillStyle = 'rgba(200, 120, 20, 0.9)';
+  g.fillStyle = 'rgba(140, 50, 30, 0.95)';
   g.fill();
   g.fillRect(119.8 * K, 174 * K, 2.4 * K, 8 * K);
   // A few scratches on the right-hand side.
-  g.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+  g.strokeStyle = 'rgba(255, 246, 220, 0.35)';
   g.lineWidth = 1.5;
   for (const [x0, y0, x1, y1] of [
     [150, 60, 178, 92],
@@ -101,10 +101,10 @@ function paintGlass(poly, shape, edges = true) {
     g.stroke();
   }
   // Graduations.
-  g.strokeStyle = 'rgba(20, 60, 74, 0.85)';
-  g.fillStyle = 'rgba(20, 60, 74, 0.85)';
+  g.strokeStyle = 'rgba(232, 222, 196, 0.85)';
+  g.fillStyle = 'rgba(232, 222, 196, 0.85)';
   g.lineWidth = 3;
-  g.font = '800 17px ui-rounded, "Nunito", system-ui, sans-serif';
+  g.font = '700 17px Georgia, "Times New Roman", serif';
   for (let y = 120; y <= 230; y += 22) {
     g.beginPath();
     g.moveTo(30 * K, y * K);
@@ -115,15 +115,16 @@ function paintGlass(poly, shape, edges = true) {
   // Rim of the vessel, then the break line of this shard.
   path(g, shape);
   g.lineWidth = 9;
-  g.strokeStyle = '#eafcff';
+  g.strokeStyle = '#e8eccf';
   g.stroke();
   g.lineWidth = 2;
-  g.strokeStyle = '#2b6273';
+  g.strokeStyle = '#2a3226';
   g.stroke();
   if (edges) {
     path(g, poly);
-    g.lineWidth = 3;
-    g.strokeStyle = '#1f4b59';
+    // A bright broken edge, so each piece reads on the dark slate.
+    g.lineWidth = 4;
+    g.strokeStyle = 'rgba(236, 240, 214, 0.9)';
     g.stroke();
   }
   g.restore();
@@ -133,24 +134,34 @@ function paintGlass(poly, shape, edges = true) {
   return { tex, b };
 }
 
-// The light table itself: a soft backlit gradient with an inspection grid.
+// The tray: blackened slate in the pool of a candle lamp, a faint chalk grid.
 function paintTable() {
   const c = document.createElement('canvas');
   c.width = 1000;
   c.height = 560;
   const g = c.getContext('2d');
-  const grd = g.createRadialGradient(500, 280, 40, 500, 280, 600);
-  grd.addColorStop(0, '#f4fcff');
-  grd.addColorStop(1, '#c4e8f8');
+  const grd = g.createRadialGradient(470, 250, 30, 500, 280, 620);
+  grd.addColorStop(0, '#4a3f33');
+  grd.addColorStop(0.45, '#2c2723');
+  grd.addColorStop(1, '#121110');
   g.fillStyle = grd;
   g.fillRect(0, 0, 1000, 560);
+  // Mottled slate.
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 260; i++) {
+    g.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '120,110,95'},${0.04 + rnd() * 0.05})`;
+    g.beginPath();
+    g.ellipse(rnd() * 1000, rnd() * 560, 10 + rnd() * 60, 6 + rnd() * 30, rnd() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
   for (let x = 0; x <= 1000; x += 40) {
-    g.fillStyle = x % 200 === 0 ? 'rgba(60,120,150,0.18)' : 'rgba(60,120,150,0.10)';
-    g.fillRect(x, 0, 1, 560);
+    g.fillStyle = x % 200 === 0 ? 'rgba(220,210,185,0.1)' : 'rgba(220,210,185,0.045)';
+    g.fillRect(x, 0, 1.5, 560);
   }
   for (let y = 0; y <= 560; y += 40) {
-    g.fillStyle = y % 200 === 0 ? 'rgba(60,120,150,0.18)' : 'rgba(60,120,150,0.10)';
-    g.fillRect(0, y, 1000, 1);
+    g.fillStyle = y % 200 === 0 ? 'rgba(220,210,185,0.1)' : 'rgba(220,210,185,0.045)';
+    g.fillRect(0, y, 1000, 1.5);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -195,11 +206,11 @@ function paintOutline(shape) {
   g.scale(PX, PX);
   g.translate(-b.x0, -b.y0);
   path(g, shape);
-  g.fillStyle = 'rgba(40, 90, 110, 0.13)';
+  g.fillStyle = 'rgba(230, 220, 195, 0.06)';
   g.fill();
   g.setLineDash([12, 9]);
   g.lineWidth = 3.5;
-  g.strokeStyle = 'rgba(30, 75, 92, 0.85)';
+  g.strokeStyle = 'rgba(228, 218, 192, 0.8)'; // chalk
   g.stroke();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -248,7 +259,7 @@ export default {
       const flashMesh = new THREE.Mesh(mesh.geometry, flashMat);
       flashMesh.position.y = 0.0002;
       mesh.add(flashMesh);
-      const shadowMat = new THREE.MeshBasicMaterial({ map: tex, color: 0x1d4a66, transparent: true, opacity: 0.22, depthWrite: false });
+      const shadowMat = new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false });
       const shadow = new THREE.Mesh(mesh.geometry, shadowMat);
       const pivot = new THREE.Group();
       pivot.add(mesh);

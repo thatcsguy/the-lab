@@ -21,9 +21,9 @@ export const LAYOUT = {
     { id: 'pat', name: 'Patch Panels', puzzle: 'patchpanel', color: '#c98a3c', count: 100, tiers: { easy: 35, medium: 40, hard: 25 } },
     { id: 'shd', name: 'Shard Tables', puzzle: 'shards', color: '#8a74c9', count: 100, tiers: { easy: 35, medium: 30, hard: 35 } },
     // Fuse boxes hang on the walls (mount: 'wall'), not on furniture: see `fuseBoxes`.
-    { id: 'fus', name: 'Fuse Boxes', puzzle: 'fusebox', color: '#c9a04a', count: 44, mount: 'wall', tiers: { small: 18, medium: 16, large: 6, chaotic: 4 }, tierSpread: 0.12 },
-    { id: 'fil', name: 'Filing', color: '#b89a4a' },
-    { id: 'lib', name: 'Library', color: '#b0764a' },
+    { id: 'fus', name: 'Fuse Boxes', puzzle: 'fusebox', color: '#d2bc4a', count: 44, mount: 'wall', tiers: { small: 18, medium: 16, large: 6, chaotic: 4 }, tierSpread: 0.12 },
+    { id: 'fil', name: 'Filing', color: '#b8483e' },
+    { id: 'lib', name: 'Library', color: '#7a9e52' },
   ],
 
   // The break room: nothing generated in here (beyond a little litter).
