@@ -158,3 +158,52 @@ test('fuse boxes hang on walls all around the lab, each chaotic one in sight of 
     assert.ok((P.x - s.x) * Math.sin(s.ry) + (P.z - s.z) * Math.cos(s.ry) > 0, `${s.id} turns its back on the ${s.powers}`);
   }
 });
+
+test('the monster lies on its slab near the middle of the room, with a clear pad round it', () => {
+  const M = LAYOUT.landmarks.monster;
+  const slab = BUILT.furniture.find((f) => f.id === 'monster-slab');
+  assert.ok(slab, 'no slab');
+  const cx = (ROOM.minX + ROOM.maxX) / 2;
+  const cz = (ROOM.minZ + ROOM.maxZ) / 2;
+  assert.ok(Math.hypot(slab.x - cx, slab.z - cz) < 6, `the slab is ${Math.hypot(slab.x - cx, slab.z - cz).toFixed(1)} m from the centre`);
+  // Nothing else stands on the pad: stations, cabinets, bookcases, furniture, clutter.
+  const P = M.pad;
+  const inPad = (x, z, pad = 0) => Math.abs(x - P.x) < P.w / 2 + pad && Math.abs(z - P.z) < P.d / 2 + pad;
+  // Does a (possibly rotated) footprint overlap the pad?
+  const overlaps = (f) => {
+    const c = Math.abs(Math.cos(f.ry ?? 0));
+    const s = Math.abs(Math.sin(f.ry ?? 0));
+    const ex = (c * f.w) / 2 + (s * f.d) / 2;
+    const ez = (s * f.w) / 2 + (c * f.d) / 2;
+    return Math.abs(f.x - P.x) < P.w / 2 + ex && Math.abs(f.z - P.z) < P.d / 2 + ez;
+  };
+  for (const s of STATIONS) assert.ok(!inPad(s.x, s.z) && !inPad(s.stand.x, s.stand.z), `${s.id} is on the monster's pad`);
+  for (const c of BUILT.cabinets) assert.ok(!overlaps(c), `${c.id} is on the monster's pad`);
+  for (const c of BUILT.bookcases) assert.ok(!overlaps(c), `${c.id} is on the monster's pad`);
+  for (const f of BUILT.furniture) if (!String(f.id).startsWith('monster-') && f.w > 0.05) assert.ok(!overlaps(f), `${f.id} is on the monster's pad`);
+  for (const c of BUILT.clutter) assert.ok(!overlaps(c), `a ${c.kind} is on the monster's pad`);
+  for (const s of BUILT.soft) if (['stool', 'cone', 'bucket'].includes(s.kind)) assert.ok(!inPad(s.x, s.z), `a ${s.kind} is on the monster's pad`);
+  for (const s of BUILT.itemSpots) assert.ok(!inPad(s.x, s.z), `item spot ${s.x.toFixed(1)},${s.z.toFixed(1)} is on the monster's pad`);
+  for (const s of BUILT.bookSpots) assert.ok(!inPad(s.x, s.z), `book pile ${s.x.toFixed(1)},${s.z.toFixed(1)} is on the monster's pad`);
+});
+
+test('you can walk all the way round the slab', () => {
+  const grid = BUILT.grid;
+  const slab = BUILT.furniture.find((f) => f.id === 'monster-slab');
+  const hw = slab.w / 2;
+  const hd = slab.d / 2;
+  // Beside every stretch of every side there is a reachable cell within 1.2 m
+  // of the slab (north and south: every metre along it).
+  const near = (x0, x1, z0, z1) => {
+    let ok = false;
+    grid.each({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 }, 0, (k) => (ok = !!BUILT.reach[k]));
+    return ok;
+  };
+  for (let u = -hw + 0.5; u <= hw - 0.5 + 1e-6; u += 1) {
+    const x = slab.x + u;
+    assert.ok(near(x - 0.25, x + 0.25, slab.z - hd - 1.2, slab.z - hd), `north of the slab is unreachable at x ${x.toFixed(1)}`);
+    assert.ok(near(x - 0.25, x + 0.25, slab.z + hd, slab.z + hd + 1.2), `south of the slab is unreachable at x ${x.toFixed(1)}`);
+  }
+  assert.ok(near(slab.x - hw - 1.2, slab.x - hw, slab.z - 0.3, slab.z + 0.3), 'west end of the slab is unreachable');
+  assert.ok(near(slab.x + hw, slab.x + hw + 1.2, slab.z - 0.3, slab.z + 0.3), 'east end of the slab is unreachable');
+});

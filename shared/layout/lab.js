@@ -11,7 +11,7 @@
 // the seed, so a new seed starts from a dirty lab.
 
 export const LAYOUT = {
-  seed: 'lab-v3',
+  seed: 'lab-v4',
   room: { minX: -46, maxX: 46, minZ: -26, maxZ: 26, height: 5.5 },
   spawn: { x: 0, z: 19 },
 
@@ -45,6 +45,9 @@ export const LAYOUT = {
     serverTower: { x: 31, z: 6 },
     kiln: { x: -8, z: -9 }, // hangs over a forced pinwheel of shard tables
     workLights: { x: 12, z: -14, w: 9, d: 5 }, // a bank of big work lights under the ceiling
+    // The Doctor's creature on its slab, and the machine that will shock it to
+    // life once every chore is done. `pad` is kept clear of everything else.
+    monster: { x: 0, z: -2, pad: { x: 0, z: -2.5, w: 10, d: 7 } },
   },
 
   // Fuse boxes on the walls all around the lab: outer walls, baffles and the

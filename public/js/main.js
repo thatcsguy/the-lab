@@ -60,6 +60,7 @@ const tallBoxes = boxes.filter((b) => b.h >= 0.6);
 const camBoxes = [
   ...boxes,
   ...FURNITURE.filter((f) => f.type === 'kiln').map((f) => ({ minX: f.x - 1.7, maxX: f.x + 1.7, minZ: f.z - 1.7, maxZ: f.z + 1.7, minY: 3.0, h: ROOM.height })),
+  ...lab.monster.camBoxes, // the ring over the slab and the pylon toroids
 ];
 const controls = new Controls(canvas);
 
@@ -1000,6 +1001,7 @@ function frame() {
     lib.books.update(dt);
     lib.room.update(dt);
   }
+  lab.monster.timeScale = ui.timeScale; // dev slow motion covers the finale too
   lab.update(t, dt, camera.position);
   updateCamera(dt);
   if (lib) {
@@ -1015,4 +1017,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // Handy for debugging from the console.
-window.lab = { me, remotes, controls, net, stations, ui, dev, ROOM, BUILT, LAYOUT, renderer, camera, camMode, get fil() { return fil; }, get lib() { return lib; }, openCab: (c) => enterCabinet(c), openShelf: (c) => enterShelf(c), openRead: () => enterRead(), HOME, myStack };
+window.lab = { me, remotes, controls, net, stations, ui, dev, monster: lab.monster, ROOM, BUILT, LAYOUT, renderer, camera, camMode, get fil() { return fil; }, get lib() { return lib; }, openCab: (c) => enterCabinet(c), openShelf: (c) => enterShelf(c), openRead: () => enterRead(), HOME, myStack };
