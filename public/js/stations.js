@@ -211,7 +211,8 @@ export function buildStations(scene) {
     const cz = (s.z + s.stand.z) / 2;
     const gs = 2.2 + r() * 0.8;
     grimeAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx + (r() - 0.5) * 0.4, 0.014, cz + (r() - 0.5) * 0.4), q.setFromAxisAngle(UP, r() * 6.28), new THREE.Vector3(gs, 1, gs * 0.8));
-    shineAt[s.idx] = new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(3.1, 1, 3.1));
+    // Wall-mounted boxes light their own patch of floor (fuse-areas.js): no polish ring.
+    shineAt[s.idx] = s.mount === 'wall' ? ZERO : new THREE.Matrix4().compose(tmp.set(cx, 0.016, cz), q.identity(), new THREE.Vector3(3.1, 1, 3.1));
     shine.setColorAt(s.idx, zoneColor[s.job].clone().lerp(new THREE.Color('#ffffff'), 0.55));
   }
   scene.add(grime, shine);
@@ -446,6 +447,10 @@ export function buildStations(scene) {
       }
       for (const i of touched) setStation(i, steps[i], occ[i], occColor[i]);
       flush();
+    },
+    // Is this station drawn by a live Group (being worked, or a kept solved board)?
+    isLive(idx) {
+      return idx === active || kept.has(idx);
     },
     matrixOf(idx) {
       return steps[idx] >= 10 ? straight[idx] : crooked[idx];

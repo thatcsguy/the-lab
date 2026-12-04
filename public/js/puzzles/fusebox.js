@@ -1,28 +1,50 @@
-// Fuse Box, in the world. The cabinet hangs on the wall with its door open: a
-// grid of chunky toggle switches, each with its own lamp above it. Flicking a
-// switch sends a spark down its copper traces and flips its own lamp and the
-// lamps it is wired to. Hovering a switch lights up its traces on the board.
-// Normal boxes only show the wiring of the switch you point at; the heavy
-// chaotic boxes show all of it faintly, all the time.
+// Fuse Box, in the world. The cabinet hangs on the wall with its door folded
+// right back. Each cell of the board is a module: a lamp at the top and a
+// toggle switch below it on its own raised plate. Flicking a switch sends a
+// spark down its copper traces and flips its own lamp and the lamps it is
+// wired to. A raised lever uncovers a bright window on its plate, so the board
+// always shows which switches you have thrown.
+//
+// Hover the switch half of a cell: its traces light up, sparks run along them
+// and the lamps it would flip pulse toward their new state. Hover the lamp
+// half: the traces coming in to that lamp light up in blue, with the switches
+// that feed it. On a chaotic box the traces of every raised switch stay lit,
+// so you can see what is feeding what.
 //
 // Presses show at once (the rules are tiny and deterministic) and the server's
 // answer is checked against them.
 import * as THREE from 'three';
-import { fuseCabinetKit, fuseDimsOf, fuseGrid } from '../props.js';
-import { ease, solid, inked, toon, Tweens } from './kit3d.js';
+import { fuseCabinetKit, fusePictoKit, fuseDimsOf, fuseGrid, fuseLever, FUSE_COL } from '../props.js';
+import { Kit, outlineMaterial } from '../geom.js';
+import { ease, solid, toon, Tweens } from './kit3d.js';
 
-const OFF = new THREE.Color('#4a120e');
-const LIT = new THREE.Color('#ffc56b');
+const OFF = new THREE.Color(FUSE_COL.smoke);
+const LIT = new THREE.Color(FUSE_COL.lit);
 const HOT = new THREE.Color('#fff6dc');
 const GOOD = new THREE.Color('#8dff8a');
 const CHROME = new THREE.Color('#b7c1c9');
 const GOLD = new THREE.Color('#ffd23f');
+const FEED = new THREE.Color('#5fd8ff'); // incoming traces (lamp hover)
 const TRACE_DIM = new THREE.Color('#9a6234');
 const TRACE_HOT = new THREE.Color('#ffcf73');
-const UP = 0.42; // toggle angle (about x) when flipped up
-const DOWN = Math.PI - 0.42;
+const FLAG_OFF = new THREE.Color(FUSE_COL.flagOff);
+const FLAG_ON = new THREE.Color(FUSE_COL.flagOn);
+const TIP = new THREE.Color(FUSE_COL.tip);
+const UP = 0.5; // toggle angle (about x): up and a little out of the board
+const DOWN = Math.PI - 0.5;
 
 const cabinetGeo = { false: null, true: null };
+const pictoGeo = { false: null, true: null };
+const pictoMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+// The toggles are small: a normal outline would swamp them. (Its own program
+// cache key, or three.js reuses the first compiled outline's width.)
+const thinInk = outlineMaterial(0.0022);
+thinInk.customProgramCacheKey = () => 'fusebox-thin-ink';
+pictoMat.userData.shared = thinInk.userData.shared = true; // module-wide: never disposed with a box
+const thinInked = (mesh) => {
+  mesh.add(new THREE.Mesh(mesh.geometry, thinInk));
+  return mesh;
+};
 
 // One per mounted box: it goes when the box's Group is disposed.
 function glowTexture() {
@@ -40,6 +62,69 @@ function glowTexture() {
   return tex;
 }
 
+// Route a trace from switch i to lamp j over the board: straight if that is
+// clear of every other lamp and switch, otherwise with one or two elbows
+// through the gutters between modules.
+function route(G, i, j) {
+  const n = G.n;
+  const p = G.pitch;
+  const S = G.sw(i);
+  const L = G.lamp(j);
+  if (i === j) return [S, L];
+  const blockers = [];
+  for (let k = 0; k < n * n; k++) {
+    if (k !== j) blockers.push({ ...G.lamp(k), r: p * 0.24 });
+    if (k !== i) blockers.push({ ...G.sw(k), r: p * 0.27 });
+  }
+  const clear = (a, b) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l2 = dx * dx + dy * dy || 1e-9;
+    for (const o of blockers) {
+      const u = Math.max(0, Math.min(1, ((o.x - a.x) * dx + (o.y - a.y) * dy) / l2));
+      if (Math.hypot(a.x + dx * u - o.x, a.y + dy * u - o.y) < o.r) return false;
+    }
+    return true;
+  };
+  if (clear(S, L)) return [S, L];
+  const gutterPts = (c) => {
+    const C = G.cell(c);
+    const hx = p * 0.5;
+    const hy = G.py * 0.5;
+    return [
+      { x: C.x + hx, y: C.y },
+      { x: C.x - hx, y: C.y },
+      { x: C.x, y: C.y + hy },
+      { x: C.x, y: C.y - hy },
+      { x: C.x + hx, y: C.y + hy },
+      { x: C.x - hx, y: C.y + hy },
+      { x: C.x + hx, y: C.y - hy },
+      { x: C.x - hx, y: C.y - hy },
+    ];
+  };
+  const len = (pts) => pts.reduce((s, q, k) => (k ? s + Math.hypot(q.x - pts[k - 1].x, q.y - pts[k - 1].y) : 0), 0);
+  const A = gutterPts(i);
+  const B = gutterPts(j);
+  let best = null;
+  for (const w of [...A, ...B]) {
+    if (clear(S, w) && clear(w, L)) {
+      const pts = [S, w, L];
+      if (!best || len(pts) < len(best)) best = pts;
+    }
+  }
+  if (best) return best;
+  for (const a of A) {
+    if (!clear(S, a)) continue;
+    for (const b of B) {
+      if (clear(a, b) && clear(b, L)) {
+        const pts = [S, a, b, L];
+        if (!best || len(pts) < len(best)) best = pts;
+      }
+    }
+  }
+  return best ?? [S, L];
+}
+
 export default {
   mount({ group, view: v0, send }) {
     let view = v0;
@@ -55,41 +140,80 @@ export default {
     const shown = v0.lit.slice(); // what the lamps show (they catch up as sparks arrive)
     let pending = 0;
     let hover = -1;
+    let hoverLamp = false; // pointing at the lamp half of the hovered cell
     let clock = 0;
     let wave = null; // solved flourish start
     const events = []; // { at, j } lamp flips waiting for their spark
     const tw = new Tweens();
+    // Who feeds each lamp (its own switch and every switch wired to it).
+    const feeds = Array.from({ length: T }, (_, j) => [j]);
+    view.links.forEach((l, i) => l.forEach((j) => feeds[j].push(i)));
 
     if (!cabinetGeo[big]) {
       cabinetGeo[big] = fuseCabinetKit(big).build();
       cabinetGeo[big].userData.shared = true;
     }
     group.add(solid(cabinetGeo[big]));
+    if (!pictoGeo[big]) {
+      pictoGeo[big] = fusePictoKit(big).build();
+      pictoGeo[big].userData.shared = true;
+    }
+    group.add(new THREE.Mesh(pictoGeo[big], pictoMat));
 
-    // ---- Traces: copper strips on the board from a switch to each lamp it drives.
-    const traceGeo = new THREE.PlaneGeometry(1, 1);
-    const traces = []; // per switch: [{ mesh, mat, a, b, j }]
+    // ---- Static board: one raised module per cell and its switch plate.
+    {
+      const k = new Kit();
+      for (let i = 0; i < T; i++) {
+        const C = G.cell(i);
+        const P = G.plate(i);
+        k.box(G.module.w, G.module.h, 0.006, FUSE_COL.module, { x: C.x, y: C.y, z: Z + 0.003, center: true });
+        k.box(P.w, P.h, 0.006, FUSE_COL.plate, { x: P.x, y: P.y, z: Z + 0.009, center: true });
+      }
+      group.add(solid(k.build()));
+    }
+
+    // ---- Traces: copper strips on the modules from a switch to each lamp it drives.
+    const segGeo = new THREE.PlaneGeometry(1, 1);
+    const traces = []; // per switch: [{ mat, segs, pts, lens, total, j, op }]
+    const incoming = Array.from({ length: T }, () => []); // per lamp: the traces into it
     for (let i = 0; i < T; i++) {
-      const S = G.sw(i);
       const list = [];
       for (const j of [i, ...view.links[i]]) {
-        const L = G.lamp(j);
-        const a = new THREE.Vector3(S.x, S.y, Z + 0.0015 + (i % 4) * 0.0004);
-        const b = new THREE.Vector3(L.x, L.y, a.z);
+        const z = Z + 0.0066 + (i % 4) * 0.0002;
+        const pts = route(G, i, j).map((q) => new THREE.Vector3(q.x, q.y, z));
         const mat = new THREE.MeshBasicMaterial({ color: TRACE_DIM.clone(), transparent: true, opacity: 0, depthWrite: false });
-        const mesh = new THREE.Mesh(traceGeo, mat);
-        const len = a.distanceTo(b);
-        mesh.position.copy(a).lerp(b, 0.5);
-        mesh.rotation.z = Math.atan2(b.y - a.y, b.x - a.x);
-        mesh.scale.set(len, big ? 0.011 : 0.008, 1);
-        mesh.visible = false;
-        group.add(mesh);
-        list.push({ mesh, mat, a, b, j, op: 0 });
+        const segs = [];
+        const lens = [];
+        for (let s = 1; s < pts.length; s++) {
+          const a = pts[s - 1];
+          const b = pts[s];
+          const l = a.distanceTo(b);
+          const mesh = new THREE.Mesh(segGeo, mat);
+          mesh.position.copy(a).lerp(b, 0.5);
+          mesh.rotation.z = Math.atan2(b.y - a.y, b.x - a.x);
+          mesh.scale.set(l + (big ? 0.011 : 0.008), big ? 0.011 : 0.008, 1);
+          mesh.visible = false;
+          group.add(mesh);
+          segs.push(mesh);
+          lens.push(l);
+        }
+        const t = { mat, segs, pts, lens, total: lens.reduce((a, b) => a + b, 0), i, j, op: 0, flash: 0 };
+        list.push(t);
+        incoming[j].push(t);
       }
       traces.push(list);
     }
+    // Point at distance u along a trace.
+    const along = (t, u, out) => {
+      let d = u * t.total;
+      for (let s = 0; s < t.lens.length; s++) {
+        if (d <= t.lens[s] || s === t.lens.length - 1) return out.copy(t.pts[s]).lerp(t.pts[s + 1], Math.min(1, d / (t.lens[s] || 1)));
+        d -= t.lens[s];
+      }
+      return out;
+    };
 
-    // ---- Lamps: a dome in a chrome bezel, and a soft glow when lit.
+    // ---- Lamps: a smoked-glass dome in a chrome bezel, and a soft glow when lit.
     const domeGeo = new THREE.SphereGeometry(p * 0.15, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2);
     const bezelGeo = new THREE.TorusGeometry(p * 0.17, p * 0.03, 6, 20);
     const glowTex = glowTexture();
@@ -99,58 +223,64 @@ export default {
       const L = G.lamp(i);
       const mat = new THREE.MeshBasicMaterial({ color: (shown[i] ? LIT : OFF).clone() });
       const dome = new THREE.Mesh(domeGeo, mat);
-      dome.position.set(L.x, L.y, Z + 0.004);
+      dome.position.set(L.x, L.y, Z + 0.009);
       dome.scale.z = 0.8;
       const bmat = new THREE.MeshBasicMaterial({ color: CHROME.clone() });
       const bezel = new THREE.Mesh(bezelGeo, bmat);
-      bezel.position.set(L.x, L.y, Z + 0.004);
+      bezel.position.set(L.x, L.y, Z + 0.009);
+      // The glow sits just over the module, behind the toggles (depth tested),
+      // so a lit lamp never tints a lever.
       const glow = new THREE.Sprite(glowMat.clone());
-      glow.position.set(L.x, L.y, Z + 0.03);
-      glow.renderOrder = 5;
+      glow.position.set(L.x, L.y, Z + 0.014);
+      glow.renderOrder = 3;
       group.add(dome, bezel, glow);
       lamps.push({ dome, mat, bezel, bmat, glow, pop: 0, flash: 0, k: shown[i] ? 1 : 0 });
     }
 
-    // ---- Switches: steel plate, chrome collar, a black toggle with a cream tip.
-    const plateGeo = new THREE.BoxGeometry(p * 0.42, p * 0.5, 0.008);
+    // ---- Switches: a window on the plate, a chrome collar, a cream toggle with a red tip.
+    const flagGeo = new THREE.PlaneGeometry(1, 1);
     const collarGeo = new THREE.CylinderGeometry(p * 0.1, p * 0.11, 0.018, 14).rotateX(Math.PI / 2);
-    const leverGeo = new THREE.CylinderGeometry(p * 0.04, p * 0.055, p * 0.27, 10).translate(0, p * 0.135, 0);
-    const tipGeo = new THREE.SphereGeometry(p * 0.06, 12, 8);
-    const plateMat = toon('#a9b3ba');
+    const leverGeo = new THREE.CylinderGeometry(p * 0.045, p * 0.06, p * 0.2, 10).translate(0, p * 0.1, 0);
+    const tipGeo = new THREE.SphereGeometry(p * 0.075, 12, 8);
     const collarMat = toon('#d5dde2');
-    const leverMat = toon('#24282c');
+    const leverMat = toon(FUSE_COL.lever);
     const switches = [];
     for (let i = 0; i < T; i++) {
       const S = G.sw(i);
-      const plate = inked(new THREE.Mesh(plateGeo, plateMat));
-      plate.position.set(S.x, S.y, Z + 0.004);
+      const F = G.flag(i);
+      const flagMat = new THREE.MeshBasicMaterial({ color: (flips[i] ? FLAG_ON : FLAG_OFF).clone() });
+      const flag = new THREE.Mesh(flagGeo, flagMat);
+      flag.position.set(F.x, F.y, Z + 0.0125);
+      flag.scale.set(F.w, F.h, 1);
       const collar = new THREE.Mesh(collarGeo, collarMat);
       collar.position.set(S.x, S.y, Z + 0.017);
       const pivot = new THREE.Group();
-      pivot.position.set(S.x, S.y, Z + 0.024);
-      const tipMat = toon('#ece4cf');
-      const lever = inked(new THREE.Mesh(leverGeo, leverMat));
-      const tip = inked(new THREE.Mesh(tipGeo, tipMat));
-      tip.position.y = p * 0.27;
+      pivot.position.set(S.x, S.y, Z + 0.026);
+      const tipMat = toon(FUSE_COL.tip);
+      const lever = thinInked(new THREE.Mesh(leverGeo, leverMat));
+      const tip = thinInked(new THREE.Mesh(tipGeo, tipMat));
+      tip.position.y = p * 0.2;
       pivot.add(lever, tip);
       pivot.rotation.x = flips[i] ? UP : DOWN;
-      group.add(plate, collar, pivot);
-      switches.push({ pivot, tipMat, ang: pivot.rotation.x });
+      group.add(flag, collar, pivot);
+      switches.push({ pivot, tipMat, flagMat });
     }
 
     // ---- Sparks: beads of light that run along a trace.
     const beadMat = new THREE.SpriteMaterial({ map: glowTex, color: '#fff0b8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const feedBeadMat = new THREE.SpriteMaterial({ map: glowTex, color: '#bff0ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     const beads = [];
     const beadPool = [];
-    function bead(a, b, t0, dur, size, hoverBead = false) {
+    function bead(t, t0, dur, size, kind = null) {
       let s = beadPool.pop();
       if (!s) {
         s = new THREE.Sprite(beadMat);
         s.renderOrder = 6;
         group.add(s);
       }
+      s.material = kind === 'feed' ? feedBeadMat : beadMat;
       s.visible = true;
-      beads.push({ s, a, b, t0, dur, size, hoverBead });
+      beads.push({ s, t, t0, dur, size, kind });
     }
 
     const pressCenter = new THREE.Vector3();
@@ -164,8 +294,8 @@ export default {
       tw.add(130, (k) => (sw.pivot.rotation.x = from + (to - from) * k), null, ease.outBack);
       // A spark runs down each trace; the lamp flips when it gets there.
       for (const t of traces[i]) {
-        const dur = 70 + t.a.distanceTo(t.b) * 900;
-        bead(t.a, t.b, clock + 40, dur, p * 0.95);
+        const dur = 70 + t.total * 900;
+        bead(t, clock + 40, dur, p * 0.95);
         events.push({ at: clock + 40 + dur, j: t.j });
         t.flash = 1;
       }
@@ -187,12 +317,17 @@ export default {
       flips = v.flips.slice();
     }
 
+    const boardPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -(Z + 0.02));
+    const hitPt = new THREE.Vector3();
+    // { i, lamp } for the cell under the pointer, or null.
     function cellAt(hit) {
-      const pt = hit.local.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -(Z + 0.02)), new THREE.Vector3());
-      if (!pt) return -1;
-      return G.at(pt.x, pt.y + p * 0.05);
+      const pt = hit.local.intersectPlane(boardPlane, hitPt);
+      if (!pt) return null;
+      const i = G.at(pt.x, pt.y + p * 0.04);
+      return i < 0 ? null : { i, lamp: G.onLamp(i, pt.y + p * 0.04) };
     }
 
+    const tmpV = new THREE.Vector3();
     function draw(dt) {
       // Lamp flips whose spark has arrived.
       for (let k = events.length - 1; k >= 0; k--) {
@@ -206,12 +341,20 @@ export default {
           lamps[e.j].flash = 1;
         }
       }
-      const affected = new Set(hover >= 0 && !view.solved ? [hover, ...view.links[hover]] : []);
+      const live = hover >= 0 && !view.solved && wave == null;
+      const outHover = live && !hoverLamp ? hover : -1; // switch half: where it goes
+      const inHover = live && hoverLamp ? hover : -1; // lamp half: what feeds it
+      const affected = new Set(outHover >= 0 ? [outHover, ...view.links[outHover]] : []);
+      const feeders = new Set(inHover >= 0 ? feeds[inHover] : []);
       const kc = 1 - Math.exp(-dt * 14);
+      // Hover preview: the lamps a switch would flip pulse toward their new state.
+      const pulse = 0.5 - 0.5 * Math.cos(clock / 170);
       lamps.forEach((L, i) => {
         L.k += ((shown[i] ? 1 : 0) - L.k) * (1 - Math.exp(-dt * 25));
-        L.mat.color.copy(OFF).lerp(LIT, L.k);
-        let glow = L.k;
+        let k = L.k;
+        if (affected.has(i) && pending === 0 && events.length === 0) k += ((shown[i] ? 0 : 1) - k) * 0.7 * pulse;
+        L.mat.color.copy(OFF).lerp(LIT, k);
+        let glow = k;
         if (wave != null) {
           const C = G.lamp(i);
           const dd = Math.hypot(C.x - pressCenter.x, C.y - pressCenter.y);
@@ -231,55 +374,71 @@ export default {
         const s = 1 + 0.45 * ease.outCubic(L.pop);
         L.pop = Math.max(0, L.pop - dt / 0.2);
         L.dome.scale.set(s, s, 0.8 * s);
-        L.glow.scale.setScalar(p * (0.75 + 0.35 * glow) * (glow > 0.01 ? 1 : 0));
-        L.glow.material.opacity = Math.min(1, glow * 0.9);
+        L.glow.scale.setScalar(p * (0.5 + 0.3 * Math.min(glow, 1.6)));
+        L.glow.material.opacity = Math.min(1, glow * 0.85);
         L.glow.visible = glow > 0.01;
-        const bcol = wave != null && clock - wave > 400 ? GOOD : affected.has(i) ? GOLD : CHROME;
+        const bcol = wave != null && clock - wave > 400 ? GOOD : affected.has(i) ? GOLD : i === inHover ? FEED : CHROME;
         L.bmat.color.lerp(bcol, kc);
       });
-      switches.forEach((S, i) => S.tipMat.color.set(i === hover && !view.solved ? '#ffd23f' : '#ece4cf'));
-      // Traces: the hovered switch's are bright; a chaotic board shows the rest faintly.
-      traces.forEach((list, i) => {
+      switches.forEach((S, i) => {
+        const up = (DOWN - S.pivot.rotation.x) / (DOWN - UP); // 0 down .. 1 up, follows the lever
+        S.flagMat.color.copy(FLAG_OFF).lerp(FLAG_ON, Math.max(0, Math.min(1, up)));
+        S.tipMat.color.copy(i === outHover ? GOLD : feeders.has(i) ? FEED : TIP);
+      });
+      // Traces: the hovered switch's (warm) or the hovered lamp's feeds (blue);
+      // a chaotic board keeps the traces of raised switches faintly lit.
+      for (const list of traces) {
         for (const t of list) {
-          const on = i === hover && !view.solved;
-          let to = on ? 1 : view.chaotic && wave == null ? 0.38 : 0;
+          const out = t.i === outHover;
+          const inn = t.j === inHover;
+          const held = view.chaotic && wave == null && flips[t.i] && t.j !== t.i; // a raised switch's wiring
+          let to = out || inn ? 1 : held ? 0.7 : 0;
           if (t.flash > 0) {
             to = Math.max(to, t.flash);
             t.flash = Math.max(0, t.flash - dt / 0.35);
           }
           t.op += (to - t.op) * kc;
-          t.mesh.visible = t.op > 0.01;
+          const vis = t.op > 0.01;
+          for (const m of t.segs) {
+            m.visible = vis;
+            m.renderOrder = out || inn ? 2 : 1;
+          }
           t.mat.opacity = t.op;
-          t.mat.color.copy(TRACE_DIM).lerp(TRACE_HOT, on || t.flash > 0 ? 1 : 0);
-          t.mesh.renderOrder = on ? 2 : 1;
+          if (inn && !out) t.mat.color.copy(FEED);
+          else t.mat.color.copy(TRACE_DIM).lerp(TRACE_HOT, out || t.flash > 0 ? 1 : held ? 0.45 : 0);
         }
-      });
-      // Idle sparks loop down the hovered switch's traces so you see where they go.
-      if (hover >= 0 && !view.solved && !beads.some((b) => b.hoverBead) && pending === 0) {
-        for (const t of traces[hover]) if (t.j !== hover) bead(t.a, t.b, clock + 120, 520, p * 0.5, true);
+      }
+      // Idle sparks loop along the hovered traces so you see where they go
+      // (out of a switch, or in to a lamp).
+      if ((outHover >= 0 || inHover >= 0) && !beads.some((b) => b.kind) && pending === 0) {
+        if (outHover >= 0) for (const t of traces[outHover]) if (t.j !== outHover) bead(t, clock + 120, 520, p * 0.5, 'hover');
+        if (inHover >= 0) for (const t of incoming[inHover]) if (t.i !== inHover) bead(t, clock + 120, 520, p * 0.5, 'feed');
       }
       for (let k = beads.length - 1; k >= 0; k--) {
         const B = beads[k];
         const u = (clock - B.t0) / B.dur;
-        if (u >= 1 || (B.hoverBead && hover < 0)) {
+        if (u >= 1 || (B.kind && hover < 0)) {
           B.s.visible = false;
           beadPool.push(B.s);
           beads.splice(k, 1);
           continue;
         }
         B.s.visible = u >= 0;
-        B.s.position.copy(B.a).lerp(B.b, Math.max(0, u));
+        // Feed sparks also run from the switch toward the lamp: power flows that way.
+        along(B.t, Math.max(0, u), tmpV);
+        B.s.position.copy(tmpV);
         B.s.position.z += 0.006;
         B.s.scale.setScalar(B.size * (0.8 + 0.4 * Math.sin(u * Math.PI)));
       }
     }
 
+    const lever = fuseLever(big);
     return {
       frame() {
-        const { w, y0, h, wallZ } = D;
+        const { y0, h } = D;
         return big
-          ? { target: [0.14, y0 + h * 0.5, 0], elev: 0.08, w: 1.3, h: 1.22, lever: [w / 2 + 0.2, y0 + 0.22, wallZ], leverRot: [Math.PI / 2, 0, 0] }
-          : { target: [0.1, y0 + h * 0.5 - 0.02, 0], elev: 0.08, w: 0.9, h: 0.9, lever: [w / 2 + 0.13, y0 + 0.18, wallZ], leverRot: [Math.PI / 2, 0, 0] };
+          ? { target: [0, y0 + h * 0.5, 0], elev: 0.08, w: 1.15, h: 1.18, lever: lever.at, leverRot: lever.rot, leverScale: lever.scale }
+          : { target: [0, y0 + h * 0.5, 0], elev: 0.08, w: 0.82, h: 0.86, lever: lever.at, leverRot: lever.rot, leverScale: lever.scale };
       },
       update(v, msg) {
         const restarted = v.restarts > view.restarts;
@@ -295,18 +454,22 @@ export default {
         draw(dt);
       },
       down(hit) {
-        if (view.solved) return;
-        const i = cellAt(hit);
-        if (i < 0) return;
-        press(i);
+        // Fixed already, or about to be (my winning press is still on its way).
+        if (view.solved || lit.every(Boolean)) return;
+        const c = cellAt(hit);
+        if (!c) return;
+        press(c.i);
         pending++;
-        send({ op: 'press', i });
+        send({ op: 'press', i: c.i });
       },
       move(hit) {
-        const h = cellAt(hit);
-        if (h !== hover) {
-          for (const B of beads) if (B.hoverBead) B.t0 = -1e9;
+        const c = cellAt(hit);
+        const h = c ? c.i : -1;
+        const hl = !!c?.lamp;
+        if (h !== hover || hl !== hoverLamp) {
+          for (const B of beads) if (B.kind) B.t0 = -1e9;
           hover = h;
+          hoverLamp = hl;
         }
       },
       leave() {
@@ -316,7 +479,7 @@ export default {
         if (ev?.pointerType === 'touch') hover = -1;
       },
       busy() {
-        return tw.busy || events.length > 0 || beads.some((b) => !b.hoverBead) || lamps.some((L) => L.pop > 0.05);
+        return tw.busy || events.length > 0 || beads.some((b) => !b.kind) || lamps.some((L) => L.pop > 0.05);
       },
       flourish() {
         hover = -1;
@@ -332,11 +495,11 @@ export default {
           L.mat.color.copy(LIT);
           L.bmat.color.copy(GOOD);
           L.dome.scale.set(1, 1, 0.8);
-          L.glow.scale.setScalar(p * 1.1);
-          L.glow.material.opacity = 0.9;
+          L.glow.scale.setScalar(p * 0.8);
+          L.glow.material.opacity = 0.85;
           L.glow.visible = true;
         });
-        for (const list of traces) for (const t of list) t.mesh.visible = false;
+        for (const list of traces) for (const t of list) for (const m of t.segs) m.visible = false;
         return true;
       },
       cursor() {
@@ -344,6 +507,8 @@ export default {
       },
       destroy() {
         glowMat.dispose();
+        beadMat.dispose();
+        feedBeadMat.dispose();
       },
     };
   },

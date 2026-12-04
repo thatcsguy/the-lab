@@ -96,7 +96,9 @@ export const eventHandlers = {
     const n = Math.max(0, Math.min(100, data?.n | 0));
     const chaotic = Math.max(0, Math.min(10, data?.chaotic | 0));
     const seed = data?.seed | 0 || 1;
-    if (chaotic) ctx.stations.devSolve(chaotic, 0, seed, (d) => d.type === 'fusebox' && d.tier === 'chaotic');
+    // `powers` picks the chaotic box of one feature (megaVat, kiln, ...).
+    const powers = typeof data?.powers === 'string' ? data.powers : null;
+    if (chaotic) ctx.stations.devSolve(chaotic, 0, seed, (d) => d.type === 'fusebox' && d.tier === 'chaotic' && (!powers || d.powers === powers));
     if (n) ctx.stations.devSolve(n, 0, seed, (d) => d.type === 'fusebox' && d.tier !== 'chaotic');
   },
 

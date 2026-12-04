@@ -699,7 +699,7 @@ try {
   fSeen = Number(localStorage.getItem('lab.fSeen')) || 0;
 } catch {}
 const cuePos = new THREE.Vector3();
-const CUE_TOP = { decanting: 1.6, patchpanel: 2.0, shards: 1.2, fusebox: 2.45 };
+const CUE_TOP = { decanting: 1.6, patchpanel: 2.0, shards: 1.2, fusebox: 2.7 }; // fuse boxes: clear of the caged lamp
 let takeSeen = 0;
 try {
   takeSeen = Number(localStorage.getItem('lab.takeSeen')) || 0;

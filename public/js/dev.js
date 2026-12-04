@@ -10,6 +10,7 @@
 //   ?case=case-chem      join in front of that bookcase (or trolley-1)
 //   ?book=12&hold=1      join next to loose book 12 (and pick it up)
 //   ?fuse=12&power=4     fix 12 random normal fuse boxes and 4 chaotic ones (their features power up)
+//   &powers=kiln         ...only the chaotic box that powers that feature
 //   ?hud=0               no-op (there is no HUD any more); kept so old URLs work
 // From the console: lab.dev.goto('pat-004'), lab.dev.open('shd-010'),
 // lab.dev.solve(50, 20), lab.dev.reset(), lab.dev.overviewOn(true),
@@ -35,8 +36,9 @@ export function setupDev({ net, me, lab, params }) {
     solve(n = 0, partial = 0, seed = 1) {
       net.send({ t: 'event', kind: 'dev.solve', data: { n, partial, seed } });
     },
-    fuse(n = 0, chaotic = 0, seed = 1) {
-      net.send({ t: 'event', kind: 'dev.fuse', data: { n, chaotic, seed } });
+    // fuse(0, 1, 1, 'kiln') fixes just the box that powers the kiln.
+    fuse(n = 0, chaotic = 0, seed = 1, powers = null) {
+      net.send({ t: 'event', kind: 'dev.fuse', data: { n, chaotic, seed, powers } });
     },
     reset() {
       net.send({ t: 'event', kind: 'dev.reset' });
@@ -88,7 +90,7 @@ export function setupDev({ net, me, lab, params }) {
       if (solve || partial) dev.solve(solve, partial, Number(params.get('seed')) || 1);
       const fuseN = Number(params.get('fuse')) || 0;
       const power = Number(params.get('power')) || 0;
-      if (fuseN || power) dev.fuse(fuseN, power);
+      if (fuseN || power) dev.fuse(fuseN, power, 1, params.get('powers'));
       const file = Number(params.get('file')) || 0;
       if (file) dev.file(file);
       const libN = Number(params.get('lib')) || 0;

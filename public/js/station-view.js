@@ -6,7 +6,7 @@
 //
 // Puzzle modules (./puzzles/<type>.js) export
 //   mount({ group, view, send, zoneColor }) -> {
-//     frame(view)  { target:[x,y,z], elev, w, h, lever:[x,y,z], leverRot? }  (station-local metres)
+//     frame(view)  { target:[x,y,z], elev, w, h, lever:[x,y,z], leverRot?, leverScale? }  (station-local metres)
 //     update(view, msg), tick(dt, now),
 //     down(hit, ev), move(hit, ev), up(hit, ev), wheel?(hit, ev)
 //        hit = { local: Ray in station space, world: Ray }
@@ -123,6 +123,7 @@ export class StationView {
     this.lever = makeLever();
     this.lever.root.position.set(...this.frame.lever);
     if (this.frame.leverRot) this.lever.root.rotation.set(...this.frame.leverRot);
+    if (this.frame.leverScale) this.lever.root.scale.setScalar(this.frame.leverScale);
     group.add(this.lever.root);
     this.scene.add(group);
     this.refreshLever();

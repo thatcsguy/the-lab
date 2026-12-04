@@ -97,7 +97,10 @@ export function buildLab() {
         if (P.t0 == null) P.t0 = t;
         if (since < 1.3) P.level = Math.random() < 0.25 + since * 0.5 ? 0.35 + Math.random() * 0.6 : 0.05;
         else P.level = Math.min(1, P.level + dt * 1.2);
+        // It catches: one big flash (only when it happens in front of you).
+        if (P.level >= 1) P.flash = 1;
       } else if (P.target < P.level) P.level = Math.max(0, P.level - dt * 1.5);
+      if (P.flash > 0) P.flash = Math.max(0, P.flash - dt / 0.8);
     }
   });
 
@@ -136,10 +139,34 @@ export function buildLab() {
   const panelGeo = new THREE.BoxGeometry(3, 0.06, 0.5);
   const panelPos = [];
   for (let x = ROOM.minX + 5; x < ROOM.maxX - 2; x += 7) for (let z = ROOM.minZ + 4; z < ROOM.maxZ - 2; z += 6) panelPos.push([x, z]);
-  const panels = new THREE.InstancedMesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xeafff4 }), panelPos.length);
+  const panels = new THREE.InstancedMesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), panelPos.length);
   const m4 = new THREE.Matrix4();
-  panelPos.forEach(([x, z], i) => panels.setMatrixAt(i, m4.makeTranslation(x, ROOM.height - 0.04, z)));
+  const PANEL_ON = new THREE.Color(0xeafff4);
+  const PANEL_DEAD = new THREE.Color('#3c4441');
+  const pc = new THREE.Color();
+  panelPos.forEach(([x, z], i) => {
+    panels.setMatrixAt(i, m4.makeTranslation(x, ROOM.height - 0.04, z));
+    panels.setColorAt(i, PANEL_ON);
+  });
   scene.add(panels);
+  // The ceiling panels over a big feature are on its circuit: dead until its
+  // fuse box is fixed, then they come on with it (and flash as it catches).
+  const panelLinks = [];
+  for (const P of power.values()) {
+    if (P.x == null) continue;
+    panelPos.forEach(([x, z], i) => {
+      if (Math.hypot(x - P.x, z - P.z) < (P.reach ?? 7)) panelLinks.push({ i, P });
+    });
+  }
+  animated.push(() => {
+    if (!panelLinks.length) return;
+    for (const { i, P } of panelLinks) {
+      pc.copy(PANEL_DEAD).lerp(PANEL_ON, P.level);
+      if (P.flash > 0) pc.lerp(new THREE.Color(1, 1, 1), P.flash);
+      panels.setColorAt(i, pc);
+    }
+    panels.instanceColor.needsUpdate = true;
+  });
 
   // ---- Signs ---------------------------------------------------------------------
   const board = scoreboard(scene);
@@ -289,26 +316,49 @@ const FURN = {
     k.box(f.w - 0.8, 0.02, f.d - 0.8, '#7a3b4a', { x: f.x, z: f.z });
   },
   kiln(k, f, animated, scene, power) {
-    const P = powerSlot(power, 'kiln');
+    const P = powerSlot(power, 'kiln', f.x, f.z, 6.5);
     const y = 3.2;
     k.cyl(0.5, 1.6, 1.0, '#5d6f86', { x: f.x, y, z: f.z }, 20);
     k.cyl(1.62, 1.62, 0.12, '#3b4552', { x: f.x, y, z: f.z }, 20);
     k.cyl(0.35, 0.45, ROOM.height - y - 1.0, '#4b5b70', { x: f.x, y: y + 1.0, z: f.z }, 14);
-    k.torus(1.6, 0.06, '#ff9f43', { x: f.x, y: y + 0.02, z: f.z, rx: Math.PI / 2 }, Math.PI * 2, 32);
+    // Heating elements under the rim: cold steel, or glowing orange once powered.
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.07, 8, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2a2320 }));
+    ring.position.set(f.x, y + 0.02, f.z);
+    scene.add(ring);
     // Glowing underside.
     const glow = new THREE.Mesh(new THREE.CircleGeometry(1.5, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb35a }));
     glow.position.set(f.x, y - 0.005, f.z);
     scene.add(glow);
+    // A column of heat falling from it to the tables below.
+    const coneH = y - 0.1;
+    const cone = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.45, 2.3, coneH, 32, 1, true).translate(0, -coneH / 2, 0),
+      new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0xff9a3c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    cone.position.set(f.x, y - 0.01, f.z);
+    cone.renderOrder = 2;
+    scene.add(cone);
+    const floor = additiveDisc(6, 0xff9a3c);
+    floor.position.set(f.x, 0.028, f.z);
+    scene.add(floor);
     const light = new THREE.PointLight(0xff9a3c, 30, 12, 1.5);
     light.position.set(f.x, y - 0.6, f.z);
     scene.add(light);
-    const cold = new THREE.Color('#2a1d17');
+    powerFlash(scene, animated, P, f.x, y - 0.3, f.z, 0xffb35a, 6);
+    const cold = new THREE.Color('#1d1a19');
     const hot = new THREE.Color();
+    const ringCold = new THREE.Color('#2a2320');
+    const ringHot = new THREE.Color('#ffb24a');
     animated.push((t) => {
+      const L = P.level;
       const fl = 0.85 + Math.sin(t * 7) * 0.08 + Math.sin(t * 13.3) * 0.05;
-      light.intensity = 30 * fl * P.level;
+      light.intensity = 30 * fl * L * (1 + 2.5 * (P.flash ?? 0));
       hot.setRGB(1, 0.62 + fl * 0.1, 0.3);
-      glow.material.color.copy(cold).lerp(hot, P.level);
+      glow.material.color.copy(cold).lerp(hot, L);
+      ring.material.color.copy(ringCold).lerp(ringHot, L * (0.85 + 0.15 * fl));
+      cone.material.opacity = 0.16 * L * fl;
+      floor.material.opacity = 0.3 * L;
+      cone.visible = floor.visible = L > 0.01;
     });
   },
   island(k, f) {
@@ -407,9 +457,23 @@ const FURN = {
   },
 };
 
-function powerSlot(power, kind) {
-  if (!power.has(kind)) power.set(kind, { level: 0, target: 0, t0: null });
+function powerSlot(power, kind, x, z, reach) {
+  if (!power.has(kind)) power.set(kind, { level: 0, target: 0, t0: null, flash: 0, x, z, reach });
   return power.get(kind);
+}
+
+// The moment a feature catches: a burst of light in its colour.
+function powerFlash(scene, animated, P, x, y, z, color, size) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: poolTexture(), color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  s.position.set(x, y, z);
+  s.visible = false;
+  scene.add(s);
+  animated.push(() => {
+    const f = P.flash ?? 0;
+    s.visible = f > 0.01;
+    s.material.opacity = Math.min(1, f * 1.2);
+    s.scale.setScalar(size * (1.6 - 0.6 * f));
+  });
 }
 
 let poolTex = null;
@@ -443,7 +507,7 @@ const DECOR = {
   // until its fuse box is fixed; then the lamps burn, cones of light fall to
   // the floor and one real light fills the area.
   workLights(k, d, animated, scene, power) {
-    const P = powerSlot(power, 'workLights');
+    const P = powerSlot(power, 'workLights', d.x, d.z, 7);
     const yb = ROOM.height - 0.85;
     const cols = [-d.w / 3, 0, d.w / 3];
     const rows = [-d.d / 4, d.d / 4];
@@ -489,19 +553,20 @@ const DECOR = {
     scene.add(light);
     const dark = new THREE.Color('#2a2a26');
     const lit = new THREE.Color('#fffbe8');
+    powerFlash(scene, animated, P, d.x, yb - 0.6, d.z, 0xfff1c9, 9);
     animated.push(() => {
       const L = P.level;
       bulbMat.color.copy(dark).lerp(lit, L);
       coneMat.opacity = 0.12 * L;
-      pool.material.opacity = 0.4 * L;
-      light.intensity = 45 * L;
+      pool.material.opacity = 0.3 * L;
+      light.intensity = 45 * L * (1 + 2 * (P.flash ?? 0));
       const vis = L > 0.01;
       pool.visible = vis;
       for (const c of cones) c.visible = vis;
     });
   },
   megaVat(k, d, animated, scene, power) {
-    const P = powerSlot(power, 'megaVat');
+    const P = powerSlot(power, 'megaVat', d.x, d.z, 7);
     const R = 1.4;
     k.cyl(R + 0.1, R + 0.1, 0.3, '#3b4552', { x: d.x, z: d.z }, 24);
     k.cyl(R, R, 2.4, '#8d99a6', { x: d.x, y: 0.3, z: d.z }, 24);
@@ -535,12 +600,13 @@ const DECOR = {
     const halo = additiveDisc(5.5, 0x7cff6b);
     halo.position.set(d.x, 0.03, d.z);
     scene.add(halo);
-    const dead = new THREE.Color('#203a1e');
+    powerFlash(scene, animated, P, d.x, 3.0, d.z, 0x7cff6b, 7);
+    const dead = new THREE.Color('#151a13');
     const live = new THREE.Color('#7cff6b');
     animated.push((t) => {
       const L = P.level;
       goo.material.color.copy(dead).lerp(live, L);
-      light.intensity = 18 * L * (0.9 + 0.1 * Math.sin(t * 3));
+      light.intensity = 18 * L * (0.9 + 0.1 * Math.sin(t * 3)) * (1 + 2.5 * (P.flash ?? 0));
       halo.material.opacity = 0.35 * L;
       halo.visible = L > 0.01;
       for (const o of bubbles) {
@@ -552,7 +618,7 @@ const DECOR = {
     });
   },
   serverTower(k, d, animated, scene, power) {
-    const P = powerSlot(power, 'serverTower');
+    const P = powerSlot(power, 'serverTower', d.x, d.z, 7);
     const H = 3.8;
     k.box(1.8, H, 1.8, '#2f3a48', { x: d.x, z: d.z });
     k.box(1.9, 0.12, 1.9, '#5d6f86', { x: d.x, y: H, z: d.z });
@@ -586,7 +652,7 @@ const DECOR = {
     }
     scene.add(dots);
     const cols = ['#5be37a', '#5be37a', '#ffc93c', '#4fa8ff', '#1d2733'].map((c) => new THREE.Color(c));
-    const dark = new THREE.Color('#141a20');
+    const dark = new THREE.Color('#07090b');
     const standby = new THREE.Color('#7a1d18');
     const c = new THREE.Color();
     // Powered: the panels blink, a cold glow rings the floor and the top band.
@@ -596,6 +662,7 @@ const DECOR = {
     const crown = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 1.9), new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     crown.position.set(d.x, H - 0.39, d.z);
     scene.add(crown);
+    powerFlash(scene, animated, P, d.x, H * 0.6, d.z, 0x4fa8ff, 7);
     let last = -1;
     animated.push((t) => {
       const L = P.level;
@@ -609,7 +676,7 @@ const DECOR = {
       for (const i of lights) {
         const h = Math.floor(Math.abs(Math.sin(i * 12.9898 + tick * 0.37) * 43758.5453));
         // Unpowered: dark, with a few red standby lights breathing.
-        c.copy(i % 11 === 0 && Math.sin(t * 2 + i) > 0 ? standby : dark).lerp(cols[h % cols.length], L);
+        c.copy(i % 17 === 0 && Math.sin(t * 2 + i) > 0 ? standby : dark).lerp(cols[h % cols.length], L);
         dots.setColorAt(i, c);
       }
       dots.instanceColor.needsUpdate = true;
