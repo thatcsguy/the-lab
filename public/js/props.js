@@ -375,16 +375,9 @@ const INK = '#1b1f22';
 // Board colours shared by the stand-in prop and the live panel.
 export const FUSE_COL = {
   board: '#1e2824',
-  module: '#3e3a35', // each cell's raised backing plate: one lamp, one switch
-  plate: '#6a6157', // pale slate under a black toggle, so up / down reads
-  lever: '#1c1816', // bakelite
-  tip: '#a8823c', // brass knob (bone once thrown, in the live panel)
-  tipUp: '#e2d6b8',
-  smoke: '#2b2826', // an off lamp is smoked glass, not a red light
+  module: '#3e3a35', // each cell's raised backing plate
+  smoke: '#2b2826', // an unlit button is smoked glass, not a red light
   lit: '#ffc56b',
-  flagOff: '#14191b',
-  flagOn: '#d8c49a', // the bone-enamel window a raised lever uncovers
-  copper: '#b86a2e',
   bezel: '#8a7448', // brass
   soot: '#161311',
 };
@@ -406,14 +399,13 @@ export function fuseDimsOf(big) {
   return { ...D, wallZ, boardZ, lampY, doorW, bulb: [0, lampY, wallZ + 0.17] };
 }
 
-// Grid geometry for an n x n panel. Every cell is a module: a raised plate
-// with its lamp at the top and its switch below, and a gutter round it, so a
-// switch obviously belongs to the lamp on its own plate.
+// Grid geometry for an n x n panel. Every cell is a square module with one
+// light-up button in a brass bezel, and a gutter round it.
 export function fuseGrid(big, n) {
   const D = fuseDimsOf(big);
-  const pitch = big ? 0.17 : { 3: 0.15, 4: 0.118, 5: 0.096 }[n] ?? 0.1;
-  const py = pitch * (big ? 1.3 : 1.36);
-  const cy0 = D.y0 + (big ? 0.5 : 0.36);
+  const pitch = big ? 0.19 : { 3: 0.165, 4: 0.125, 5: 0.1 }[n] ?? 0.1;
+  const py = pitch;
+  const cy0 = D.y0 + (big ? 0.48 : 0.35);
   const x0 = -((n - 1) * pitch) / 2;
   const y0 = cy0 + ((n - 1) * py) / 2; // row 0 is the top row
   const cell = (i) => ({ x: x0 + (i % n) * pitch, y: y0 - Math.floor(i / n) * py });
@@ -425,11 +417,9 @@ export function fuseGrid(big, n) {
     cy0,
     boardZ: D.boardZ,
     cell,
-    module: { w: p * 0.84, h: py - p * 0.12 },
-    lamp: (i) => ({ x: cell(i).x, y: cell(i).y + p * 0.33 }),
-    sw: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.22 }),
-    plate: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.24, w: p * 0.4, h: p * 0.6 }),
-    flag: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.42, w: p * 0.36, h: p * 0.22 }), // the window a raised lever uncovers
+    module: p * 0.9, // the square backing plate
+    bezel: p * 0.8, // outer edge of the brass bezel
+    btn: p * 0.7, // the button face
     // Which cell a board point is in (or -1).
     at(x, y) {
       const c = Math.round((x - x0) / pitch);
@@ -438,50 +428,41 @@ export function fuseGrid(big, n) {
       if (Math.abs(x - (x0 + c * pitch)) > pitch * 0.5 || Math.abs(y - (y0 - r * py)) > py * 0.5) return -1;
       return r * n + c;
     },
-    // Is a board point on the lamp half of cell i (rather than its switch)?
-    onLamp: (i, y) => y > cell(i).y + p * 0.07,
   };
 }
 
-// The rule, as a pictogram (no words): a switch with a red ring and the lamps
-// it lights, joined by copper traces. Normal boxes: a plus of five. Chaotic
-// boxes: the same switch reaching odd, far-off lamps. Drawn facing +z (or -z
-// with face = -1) in a square of side `size` centred at (cx, cy).
+// The pictogram above the board (and on the door). Normal boxes: a 3x3 of
+// squares with the pressed one ringed in red and the plus it lights. Chaotic
+// boxes: a hazard triangle, not a map, since their wiring is different on
+// every box (hover a button to see what it flips). Drawn facing +z (or -z with
+// face = -1) in a square of side `size` centred at (cx, cy).
 function rulePicto(k, cx, cy, z, size, chaotic, face = 1) {
-  const g = chaotic ? 4 : 3;
-  const step = size / g;
-  const r = step * 0.24;
-  const at = (c, rr) => ({ x: cx + (c - (g - 1) / 2) * step, y: cy + ((g - 1) / 2 - rr) * step });
-  const me = chaotic ? [1, 1] : [1, 1];
-  const hits = chaotic
-    ? [
-        [1, 1],
-        [3, 2],
-        [0, 2],
-        [2, 3],
-      ]
-    : [
-        [1, 1],
-        [0, 1],
-        [2, 1],
-        [1, 0],
-        [1, 2],
-      ];
-  const lit = new Set(hits.map(([c, rr]) => `${c},${rr}`));
-  const A = at(...me);
-  for (const [c, rr] of hits) {
-    if (c === me[0] && rr === me[1]) continue;
-    const B = at(c, rr);
-    const len = Math.hypot(B.x - A.x, B.y - A.y);
-    k.box(len, step * 0.09, 0.002, FUSE_COL.copper, { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: z + face * 0.001, rz: Math.atan2(B.y - A.y, B.x - A.x), center: true });
+  if (chaotic) {
+    const r = size * 0.5;
+    const tri = (rr, col, dz) => k.cyl(rr, rr, 0.002, col, { x: cx, y: cy - r * 0.2, z: z + face * dz, rx: Math.PI / 2, ry: Math.PI, center: true }, 3);
+    tri(r, '#d8a531', 0.001);
+    tri(r * 0.72, '#1b1612', 0.002);
+    k.box(size * 0.08, size * 0.3, 0.002, '#d8a531', { x: cx, y: cy + size * 0.02, z: z + face * 0.003, center: true });
+    k.box(size * 0.08, size * 0.08, 0.002, '#d8a531', { x: cx, y: cy - size * 0.2, z: z + face * 0.003, center: true });
+    return;
   }
+  const g = 3;
+  const step = size / g;
+  const s = step * 0.62;
+  const at = (c, rr) => ({ x: cx + (c - 1) * step, y: cy + (1 - rr) * step });
+  const lit = new Set(['1,1', '0,1', '2,1', '1,0', '1,2']);
   for (let rr = 0; rr < g; rr++) {
     for (let c = 0; c < g; c++) {
       const P = at(c, rr);
-      k.cyl(r, r, 0.002, lit.has(`${c},${rr}`) ? FUSE_COL.lit : '#4a4440', { x: P.x, y: P.y, z: z + face * 0.002, rx: Math.PI / 2, center: true }, 14);
+      k.box(s, s, 0.002, lit.has(`${c},${rr}`) ? FUSE_COL.lit : '#4a4440', { x: P.x, y: P.y, z: z + face * 0.002, center: true });
     }
   }
-  k.torus(r * 1.45, r * 0.28, '#a83228', { x: A.x, y: A.y, z: z + face * 0.003 }, Math.PI * 2, 16);
+  const A = at(1, 1);
+  const o = s * 1.32;
+  const t = s * 0.14;
+  for (const [dx, dy, w, h] of [[0, 1, o, t], [0, -1, o, t], [1, 0, t, o], [-1, 0, t, o]]) {
+    k.box(w, h, 0.002, '#a83228', { x: A.x + (dx * (o - t)) / 2, y: A.y + (dy * (o - t)) / 2, z: z + face * 0.003, center: true });
+  }
 }
 
 // The cabinet: brackets, body, inner board, open door, conduit, caged wall
@@ -608,23 +589,15 @@ export function fuseBoardKit(k, big, n) {
 }
 function fuseBoard(k, big, n) {
   const G = fuseGrid(big, n);
-  const p = G.pitch;
   const Z = G.boardZ;
+  const t = (G.bezel - G.btn) / 2;
   for (let i = 0; i < n * n; i++) {
     const C = G.cell(i);
-    const L = G.lamp(i);
-    const P = G.plate(i);
-    const F = G.flag(i);
-    const S = G.sw(i);
-    k.box(G.module.w, G.module.h, 0.006, FUSE_COL.module, { x: C.x, y: C.y, z: Z + 0.003, center: true });
-    k.cyl(p * 0.26, p * 0.26, 0.001, FUSE_COL.soot, { x: L.x, y: L.y + p * 0.03, z: Z + 0.0068, rx: Math.PI / 2, center: true, sz: 1.25 }, 14);
-    k.cyl(p * 0.15, p * 0.15, 0.006, FUSE_COL.smoke, { x: L.x, y: L.y, z: Z + 0.009, rx: Math.PI / 2, center: true }, 12);
-    k.torus(p * 0.17, p * 0.03, FUSE_COL.bezel, { x: L.x, y: L.y, z: Z + 0.008 }, Math.PI * 2, 14);
-    k.box(P.w, P.h, 0.006, FUSE_COL.plate, { x: P.x, y: P.y, z: Z + 0.009, center: true });
-    k.box(F.w, F.h, 0.002, FUSE_COL.flagOff, { x: F.x, y: F.y, z: Z + 0.0125, center: true });
-    // lever down: from the pivot, down and out
-    k.cyl(p * 0.045, p * 0.06, p * 0.2, FUSE_COL.lever, { x: S.x, y: S.y - p * 0.09, z: Z + 0.03, rx: 0.5, center: true }, 8);
-    k.sphere(p * 0.075, FUSE_COL.tip, { x: S.x, y: S.y - p * 0.175, z: Z + 0.075 }, 10, 8);
+    k.box(G.module, G.module, 0.006, FUSE_COL.module, { x: C.x, y: C.y, z: Z + 0.003, center: true });
+    for (const [dx, dy, w, h] of [[0, 1, G.bezel, t], [0, -1, G.bezel, t], [1, 0, t, G.bezel], [-1, 0, t, G.bezel]]) {
+      k.box(w, h, 0.004, FUSE_COL.bezel, { x: C.x + (dx * (G.bezel - t)) / 2, y: C.y + (dy * (G.bezel - t)) / 2, z: Z + 0.008, center: true });
+    }
+    k.box(G.btn, G.btn, 0.004, FUSE_COL.smoke, { x: C.x, y: C.y, z: Z + 0.008, center: true });
   }
   return k;
 }
