@@ -46,6 +46,11 @@ window.addEventListener('resize', resize);
 resize();
 
 const lab = buildLab();
+// The crew lantern: a small warm light that goes where you go, so whatever is
+// right in front of you stays readable in the dark hall (and at a station).
+const lantern = new THREE.PointLight(0xffd9a0, 6, 7, 1.6);
+lantern.position.set(0, -10, 0);
+lab.scene.add(lantern);
 const stations = buildStations(lab.scene);
 const fuse = buildFuseAreas({ scene: lab.scene, stations, lab });
 const boxes = colliders();
@@ -924,6 +929,7 @@ function frame() {
     }
     me.avatar.root.position.set(me.x, me.y, me.z);
     me.avatar.root.rotation.y = me.yaw;
+    lantern.position.set(me.x - Math.sin(me.yaw) * 1.1, me.y + 2.5, me.z - Math.cos(me.yaw) * 1.1);
     me.motion ??= { speed: 0 };
     me.avatar.animate(dt, motionFor(me.motion, prev, me, dt, me.station != null && !walkTo, me.holding >= 0 || myStack().length > 0), now);
 

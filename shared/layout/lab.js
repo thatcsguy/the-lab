@@ -17,17 +17,17 @@ export const LAYOUT = {
 
   // The kinds of work in the lab. Puzzle jobs place `count` stations each.
   jobs: [
-    { id: 'dec', name: 'Decanting Racks', puzzle: 'decanting', color: '#2ec4b6', count: 100, tiers: { easy: 30, medium: 25, hard: 20, hidden: 25 } },
-    { id: 'pat', name: 'Patch Panels', puzzle: 'patchpanel', color: '#ff9f43', count: 100, tiers: { easy: 35, medium: 40, hard: 25 } },
-    { id: 'shd', name: 'Shard Tables', puzzle: 'shards', color: '#b388ff', count: 100, tiers: { easy: 35, medium: 30, hard: 35 } },
+    { id: 'dec', name: 'Decanting Racks', puzzle: 'decanting', color: '#2f9c90', count: 100, tiers: { easy: 30, medium: 25, hard: 20, hidden: 25 } },
+    { id: 'pat', name: 'Patch Panels', puzzle: 'patchpanel', color: '#c98a3c', count: 100, tiers: { easy: 35, medium: 40, hard: 25 } },
+    { id: 'shd', name: 'Shard Tables', puzzle: 'shards', color: '#8a74c9', count: 100, tiers: { easy: 35, medium: 30, hard: 35 } },
     // Fuse boxes hang on the walls (mount: 'wall'), not on furniture: see `fuseBoxes`.
-    { id: 'fus', name: 'Fuse Boxes', puzzle: 'fusebox', color: '#ffb84d', count: 44, mount: 'wall', tiers: { small: 18, medium: 16, large: 6, chaotic: 4 }, tierSpread: 0.12 },
-    { id: 'fil', name: 'Filing', color: '#e8c15a' },
-    { id: 'lib', name: 'Library', color: '#e0915a' },
+    { id: 'fus', name: 'Fuse Boxes', puzzle: 'fusebox', color: '#c9a04a', count: 44, mount: 'wall', tiers: { small: 18, medium: 16, large: 6, chaotic: 4 }, tierSpread: 0.12 },
+    { id: 'fil', name: 'Filing', color: '#b89a4a' },
+    { id: 'lib', name: 'Library', color: '#b0764a' },
   ],
 
   // The break room: nothing generated in here (beyond a little litter).
-  hub: { rect: { minX: -16, maxX: 16, minZ: 10, maxZ: 26 }, floor: '#d9d2bd' },
+  hub: { rect: { minX: -16, maxX: 16, minZ: 10, maxZ: 26 }, floor: '#6a5f50' },
 
   // Stub walls around the hub. A wall runs along x (`z` fixed) or along z
   // (`x` fixed), with door gaps centred on `doors`.

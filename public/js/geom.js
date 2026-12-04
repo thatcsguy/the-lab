@@ -5,6 +5,18 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const tmpColor = new THREE.Color();
+const tmpHSL = { h: 0, s: 0, l: 0 };
+const GRIT = new THREE.Color('#4a4136');
+
+// The castle grade: everything built from kit parts is knocked back toward a
+// sooty, desaturated palette, so a hand-picked bright colour still reads as
+// "the red one" but no longer as a toy. Puzzle colours opt out (Kit({ grade: false })).
+export function grade(color, out = new THREE.Color()) {
+  out.set(color);
+  out.getHSL(tmpHSL, THREE.SRGBColorSpace);
+  out.setHSL(tmpHSL.h, tmpHSL.s * 0.62, tmpHSL.l * 0.78, THREE.SRGBColorSpace);
+  return out.lerp(GRIT, 0.12);
+}
 
 // Common transform options: { x, y, z, rx, ry, rz, sx, sy, sz }
 function place(g, o = {}) {
@@ -15,9 +27,10 @@ function place(g, o = {}) {
   return g;
 }
 
-function paint(g, color) {
+function paint(g, color, graded) {
   const geo = g.index ? g.toNonIndexed() : g;
-  tmpColor.set(color);
+  if (graded) grade(color, tmpColor);
+  else tmpColor.set(color);
   const n = geo.attributes.position.count;
   const c = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -31,11 +44,14 @@ function paint(g, color) {
 }
 
 export class Kit {
-  constructor() {
+  // { grade: false } keeps colours exactly as given (puzzle colours, glows,
+  // white parts tinted per instance).
+  constructor({ grade = true } = {}) {
     this.parts = [];
+    this.graded = grade;
   }
   add(geometry, color, o) {
-    this.parts.push(paint(place(geometry, o), color));
+    this.parts.push(paint(place(geometry, o), color, this.graded));
     return this;
   }
   // Box sitting on y (its base at o.y unless o.center).
@@ -74,6 +90,14 @@ export class Kit {
     g.rotateX(-Math.PI / 2);
     return this.add(g, color, o);
   }
+  // Run fn(kit) with the grade switched off (puzzle parts inside a graded prop).
+  ungraded(fn) {
+    const was = this.graded;
+    this.graded = false;
+    fn(this);
+    this.graded = was;
+    return this;
+  }
   // Run fn(kit) and move/turn everything it added by o = { x, y, z, ry, ... }.
   at(o, fn) {
     const n = this.parts.length;
@@ -94,7 +118,7 @@ export class Kit {
 
 // Shared toon look (matches the avatars): 3-step ramp.
 export const gradientMap = (() => {
-  const data = new Uint8Array([150, 150, 150, 255, 210, 210, 210, 255, 255, 255, 255, 255]);
+  const data = new Uint8Array([84, 84, 84, 255, 160, 160, 160, 255, 240, 240, 240, 255]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
