@@ -6,14 +6,18 @@
 // The book you're holding up to read is drawn separately (the "hero") with a
 // full-size cover, so the small print is legible.
 //
+// Loose and carried books are drawn LOOSE_SCALE times true size, with a
+// brightness floor, so a pile reads from across a dark room; on a shelf and
+// in the close-ups (which pose books through overrides) they are true size.
+//
 // State per book, as the server sends it:
 //   [0, x, y, z, ry]   lying flat        [1, playerId, k]   k-th in a stack
 //   [2, case, slot]    on a shelf
 import * as THREE from 'three';
-import { gradientMap } from './geom.js';
+import { gradientMap, addLift } from './geom.js';
 import { BUILT } from '/shared/lab-layout.js';
 import { BOOKS, SERIES } from '/shared/library/catalogue.js';
-import { caseSlots, slotLocal, CASE_DIMS } from '/shared/library/shelf.js';
+import { caseSlots, slotLocal, CASE_DIMS, LOOSE_SCALE, PILE_R } from '/shared/library/shelf.js';
 import { paintCover, paintSpine, paintPlain } from './book-art.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -89,6 +93,7 @@ function bookMaterial(map) {
           vMapUv = vec2(px.x / ${AW.toFixed(1)}, 1.0 - px.y / ${AH.toFixed(1)});
         }`,
       );
+    addLift(sh);
   };
   return m;
 }
@@ -191,6 +196,8 @@ export function buildBooks(scene, { anchorOf }) {
     cell[B.id * 3 + 2] = spinePx(B.id);
   }
   geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 3));
+  const lift = new THREE.InstancedBufferAttribute(new Float32Array(N), 1);
+  geo.setAttribute('aLift', lift);
   const mesh = new THREE.InstancedMesh(geo, bookMaterial(buildAtlas()), N);
   const outline = new THREE.InstancedMesh(geo, outlineMat(), N);
   outline.instanceMatrix = mesh.instanceMatrix;
@@ -259,9 +266,9 @@ export function buildBooks(scene, { anchorOf }) {
     });
   }
 
-  // Focus glow under the pile you'd lift from.
+  // Focus glow under the pile you'd lift from (sized for the loose books).
   const focusMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.75, 0.75).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(0.6 * LOOSE_SCALE, 0.6 * LOOSE_SCALE).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,245,200,0.9)', 'rgba(255,230,150,0.35)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   focusMesh.visible = false;
@@ -281,6 +288,7 @@ export function buildBooks(scene, { anchorOf }) {
     pos: new THREE.Vector3(),
     quat: new THREE.Quaternion(),
     scale: new THREE.Vector3(B.t, B.h, B.d),
+    mul: 1, // drawn size over true size, easing toward mulOf(it)
     anim: null,
     override: null,
     hidden: false,
@@ -291,6 +299,9 @@ export function buildBooks(scene, { anchorOf }) {
   const m4 = new THREE.Matrix4();
   const sv = new THREE.Vector3();
   const stackY = new Map(); // `${pid}:${k}` -> height of the books below
+
+  // Loose and carried books are drawn big; shelved ones and close-up poses true size.
+  const mulOf = (it) => (!it.override && (it.st?.[0] === 0 || it.st?.[0] === 1) ? LOOSE_SCALE : 1);
 
   function slotWorld(c, s, b, out = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() }) {
     const L = slotLocal(BUILT.bookcases[c], CASE_SLOTS[c][s], b);
@@ -309,7 +320,7 @@ export function buildBooks(scene, { anchorOf }) {
     }
     if (st[0] === 0) {
       tq.setFromAxisAngle(UP, st[4]).multiply(LIE);
-      tp.set(st[1], st[2] + it.B.t / 2, st[3]);
+      tp.set(st[1], st[2] + (it.B.t * LOOSE_SCALE) / 2, st[3]);
       return true;
     }
     if (st[0] === 1) {
@@ -318,7 +329,7 @@ export function buildBooks(scene, { anchorOf }) {
       anchor.updateWorldMatrix(true, false);
       anchor.matrixWorld.decompose(tp, tq, sv);
       const below = stackY.get(`${st[1]}:${st[2]}`) ?? 0;
-      tp.y += -0.1 + below + it.B.t / 2;
+      tp.y += -0.1 + below + (it.B.t * LOOSE_SCALE) / 2;
       tq.multiply(q2.setFromAxisAngle(UP, (st[2] % 2 ? 0.12 : -0.1) + ((it.b * 7) % 5) * 0.03)).multiply(LIE);
       return true;
     }
@@ -345,11 +356,17 @@ export function buildBooks(scene, { anchorOf }) {
 
   function write(it, visible) {
     if (!visible || it.hidden) mesh.setMatrixAt(it.b, ZERO);
-    else mesh.setMatrixAt(it.b, m4.compose(it.pos, it.quat, it.scale));
+    else mesh.setMatrixAt(it.b, m4.compose(it.pos, it.quat, sv.copy(it.scale).multiplyScalar(it.mul)));
     mesh.instanceMatrix.needsUpdate = true;
+    const l = (it.mul - 1) / (LOOSE_SCALE - 1);
+    if (lift.array[it.b] !== l) {
+      lift.array[it.b] = l;
+      lift.needsUpdate = true;
+    }
   }
 
   function settle(it) {
+    it.mul = mulOf(it);
     const vis = target(it);
     it.pos.copy(tp);
     it.quat.copy(tq);
@@ -369,7 +386,7 @@ export function buildBooks(scene, { anchorOf }) {
       list.forEach((it, k) => {
         if (!it) return;
         stackY.set(`${pid}:${k}`, y);
-        y += it.B.t + 0.002;
+        y += it.B.t * LOOSE_SCALE + 0.002;
       });
     }
   }
@@ -413,7 +430,7 @@ export function buildBooks(scene, { anchorOf }) {
       }
       const p0 = from?.pos ?? it.pos.clone();
       const q0 = from?.quat ?? it.quat.clone();
-      it.anim = { t0: clock, dur: 0.34, p0: p0.clone(), q0: q0.clone(), arc: st[0] === 2 ? 0.02 : 0.15 };
+      it.anim = { t0: clock, dur: 0.34, p0: p0.clone(), q0: q0.clone(), arc: st[0] === 2 ? 0.02 : 0.15, m0: it.mul };
     },
     // A pose the views control directly (null = back to the state's pose).
     // `glide` eases into it; otherwise it snaps (for things that ride the camera).
@@ -422,9 +439,10 @@ export function buildBooks(scene, { anchorOf }) {
       if (!it) return;
       const had = it.override;
       it.override = pos ? { pos: pos.clone(), quat: quat.clone() } : null;
-      if (glide && (pos || had)) it.anim = { t0: clock, dur: 0.2, p0: it.pos.clone(), q0: it.quat.clone(), arc: 0 };
+      if (glide && (pos || had)) it.anim = { t0: clock, dur: 0.2, p0: it.pos.clone(), q0: it.quat.clone(), arc: 0, m0: it.mul };
       else if (!glide && pos) {
         it.anim = null;
+        it.mul = 1;
         it.pos.copy(pos);
         it.quat.copy(quat);
         write(it, true);
@@ -462,7 +480,7 @@ export function buildBooks(scene, { anchorOf }) {
       let top = best;
       for (const it of books) {
         const st = it.st;
-        if (st?.[0] === 0 && Math.hypot(st[1] - s0[1], st[3] - s0[3]) < 0.16 && st[2] > books[top].st[2]) top = it.b;
+        if (st?.[0] === 0 && Math.hypot(st[1] - s0[1], st[3] - s0[3]) < PILE_R && st[2] > books[top].st[2]) top = it.b;
       }
       return top;
     },
@@ -491,10 +509,12 @@ export function buildBooks(scene, { anchorOf }) {
           it.pos.copy(A0.p0).lerp(tp, e);
           it.pos.y += Math.sin(Math.PI * k) * A0.arc;
           it.quat.copy(A0.q0).slerp(tq, e);
+          it.mul = A0.m0 + (mulOf(it) - A0.m0) * e;
           if (k >= 1) it.anim = null;
         } else {
           it.pos.copy(tp);
           it.quat.copy(tq);
+          it.mul = mulOf(it);
         }
         write(it, vis);
       }

@@ -59,7 +59,9 @@ The only clues are the books themselves: title, volume, subtitle, cover. Easy se
 field's emblem (the same pictogram as the plaque); others have their own picture; the hard ones
 have titles that could belong to another field, so you read the subtitles.
 
-<kbd>F</kbd> on a pile lifts its top book into your arms (up to 8). <kbd>F</kbd> with books and
+<kbd>F</kbd> on a pile lifts its top book into your arms (up to 5). <kbd>G</kbd> puts the whole
+stack down as a pile wherever you stand, to pick up again later; <kbd>F</kbd> at a puzzle station with
+your arms full sets them down beside you and steps up. <kbd>F</kbd> with books and
 nothing in front of you holds them up to read (click or scroll for the next). <kbd>F</kbd> at a
 bookcase or one of the two staging trolleys moves you in front of it: point at a gap and the book
 you're holding slides in for a look, click to leave it there; click a book on the shelf to take it
@@ -129,13 +131,14 @@ These follow the WoW / FFXIV "legacy" layout:
 | Space | Jump (you can hop onto benches) |
 | 1 / 2 / 3 | Wave / cheer / shrug |
 | F | Work on the station you're next to, pick up or put down glassware, open a filing cabinet (or press the big red button) |
+| G | Put down what you carry (the whole stack of books, or the bottle) |
 | Left click / drag | At a station: pick up, pour, swap, drag. Wheel turns a shard on the rotated tier |
 | Hold the red lever | Restart the station (0.6 s hold) |
 | Left click at a cabinet | Shelve what you're carrying in the compartment you point at |
 | Esc, F, right click or any movement key | Step away from a station or cabinet |
 
 The only on-screen help is a pictogram staff notice on the break-room wall, and a small F
-keycap over a station for your first few visits.
+keycap over a station for your first few visits (a G keycap when your arms are full).
 
 The camera swings back behind you as you walk, unless you're holding a mouse button. It
 also pulls in when a wall or shelf is in the way.

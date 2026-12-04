@@ -17,7 +17,12 @@ export const PLINTH = { field: 0.1, overdue: 0.1, trolley: 0.12 };
 export const CROWN = { field: 0.36, overdue: 0.3, trolley: 0.18 };
 export const SHELF_T = 0.025;
 export const SIDE = 0.05; // side panel thickness
-export const STACK_MAX = 10; // books you can carry at once
+export const STACK_MAX = 5; // books you can carry at once
+// Books lying loose or carried are drawn this much bigger than on a shelf, so
+// they read from across the room. Pile heights on the server use it too.
+export const LOOSE_SCALE = 2;
+// Books lying within this of each other (centre to centre) are one pile.
+export const PILE_R = 0.16;
 
 // How far in front of the case face the player stands.
 export const CASE_STAND = 0.95;

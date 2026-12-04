@@ -128,6 +128,24 @@ export const gradientMap = (() => {
 
 export const toonVC = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap });
 
+// A brightness floor for small things you have to find in a dark room. Each
+// instance carries aLift (0..1): its lit colour never drops below
+// albedo x LIFT x aLift, so a loose book or bottle still reads in shadow, and
+// one with aLift 0 (on a shelf, in a close-up) is lit exactly as before.
+export const LIFT = 0.62;
+export function addLift(sh) {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aLift;\nvarying float vLift;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLift = aLift;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vLift;')
+    .replace('#include <opaque_fragment>', `outgoingLight = max(outgoingLight, diffuseColor.rgb * ${LIFT.toFixed(3)} * vLift);\n#include <opaque_fragment>`);
+}
+export function liftMaterial(m) {
+  m.onBeforeCompile = addLift;
+  return m;
+}
+
 // Inverted-hull outline that works with InstancedMesh.
 export function outlineMaterial(width = 0.014, color = 0x16131c) {
   const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });

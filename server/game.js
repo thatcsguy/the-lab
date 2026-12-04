@@ -48,6 +48,8 @@ export class GameServer {
       broadcast: (msg) => this.broadcast(msg),
       log: this.log,
       onChange: () => this.stations.scheduleSave(),
+      // Don't set a bottle down on a pile of books.
+      busyElse: (x, z) => this.library.state.some((st) => st[0] === 0 && Math.hypot(st[1] - x, st[3] - z) < 0.55),
     });
     this.filing.load(this.stations.loaded?.filing);
     this.library = new LibraryManager({
@@ -56,6 +58,8 @@ export class GameServer {
       log: this.log,
       onChange: () => this.stations.scheduleSave(),
       players: this.players,
+      // Don't set a pile of books down on a bottle.
+      busyElse: (x, z) => this.filing.state.some((st) => st[0] === 0 && Math.hypot(st[1] - x, st[3] - z) < 0.55),
     });
     this.library.load(this.stations.loaded?.library);
     this.stations.saveExtra = () => ({ filing: this.filing.serialize(this.players), library: this.library.serialize(this.players) });
