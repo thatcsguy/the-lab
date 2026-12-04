@@ -201,4 +201,14 @@ export function view(state) {
   };
 }
 
-export default { type: 'decanting', name: 'Decanting Rack', wo: 'WO-01', TIERS, generate, apply, progress, view, stuck, devSolve };
+// What everyone sees of a finished rack: one colour per vial (-1 for an empty
+// one), so the rack left standing is the rack that was solved. A rack still
+// being worked shows the stock mess instead, so there is no look until then.
+export function look(state) {
+  if (!state.solved) return undefined;
+  return state.vials.map((x) => (x.length ? x[0].c : -1));
+}
+
+// `lookIfSolved`: a rack nobody has generated yet is unsolved, so the server
+// need not deal it just to learn that it has no look.
+export default { type: 'decanting', name: 'Decanting Rack', wo: 'WO-01', TIERS, generate, apply, progress, view, stuck, devSolve, look, lookIfSolved: true };

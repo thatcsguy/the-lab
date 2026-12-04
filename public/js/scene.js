@@ -8,6 +8,7 @@ import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
 import { PALETTE } from '/shared/puzzles/palette.js';
 import { rng, hashString } from '/shared/rng.js';
 import { buildMonster } from './monster.js';
+import { CABLE } from './props.js';
 
 const C = PALETTE.map((p) => p.hex);
 // Fog runs from near to far; the background is the fog colour.
@@ -1002,7 +1003,7 @@ const JUNK = {
   },
   spool(k, c, r) {
     k.cyl(0.46, 0.46, 0.06, WOOD_PALE, {}, 16);
-    k.cyl(0.32, 0.32, 0.42, C[r.int(8)], { y: 0.06 }, 16);
+    k.cyl(0.32, 0.32, 0.42, CABLE, { y: 0.06 }, 16);
     k.cyl(0.46, 0.46, 0.06, WOOD_PALE, { y: 0.48 }, 16);
   },
   glassBin(k, c) {
@@ -1018,7 +1019,7 @@ const JUNK = {
   cableReel(k, c, r) {
     k.cyl(0.55, 0.55, 0.08, WOOD_PALE, { z: -0.33, rx: Math.PI / 2, center: true, y: 0.55 }, 18);
     k.cyl(0.55, 0.55, 0.08, WOOD_PALE, { z: 0.33, rx: Math.PI / 2, center: true, y: 0.55 }, 18);
-    k.cyl(0.42, 0.42, 0.6, r() < 0.5 ? '#ff9f43' : '#4fa8ff', { rx: Math.PI / 2, center: true, y: 0.55 }, 18);
+    k.cyl(0.42, 0.42, 0.6, CABLE, { rx: Math.PI / 2, center: true, y: 0.55 }, 18);
   },
   toppledShelf(k, c, r) {
     // A shelving unit lying on its back, contents everywhere.
@@ -1054,7 +1055,7 @@ const LITTER = {
   cableHeap: {
     outline: true,
     build: (k) => {
-      for (let i = 0; i < 4; i++) k.torus(0.24 + i * 0.05, 0.02, C[(i * 3) % 8], { x: i * 0.05, y: 0.02 + i * 0.012, rx: Math.PI / 2 + (i - 1.5) * 0.15, ry: i }, Math.PI * 2, 16);
+      for (let i = 0; i < 4; i++) k.torus(0.24 + i * 0.05, 0.02, CABLE, { x: i * 0.05, y: 0.02 + i * 0.012, rx: Math.PI / 2 + (i - 1.5) * 0.15, ry: i }, Math.PI * 2, 16);
     },
   },
   bucket: {

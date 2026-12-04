@@ -5,16 +5,12 @@
 import * as THREE from 'three';
 import { PALETTE } from '/shared/puzzles/palette.js';
 import { canPourView } from '/shared/puzzles/decanting.js';
-import { Kit } from '../geom.js';
+import { DECANT, DECANT_SHADE, decantRackKit, decantVialGeos, decantWidth, decantSlotX, decantLeverAt } from '../props.js';
 import { Tweens, ease, clamp01, lerp, solid, glassMaterial, inked, toon, stretch, unitCylinder } from './kit3d.js';
 
-const PITCH = 0.13;
-const BOARD_Y = 1.0; // top of the rack's base board
-const R_GLASS = 0.045;
-const R_LIQ = 0.038;
-const TUBE = 0.3; // straight part of the tube
-const LAYER_H = 0.07;
-const RIM_Y = BOARD_Y + TUBE + R_GLASS; // vial origin is the centre of its rim
+// The rack and its vials are shared with the instanced prop (props.js), so
+// the rack left standing once you are done is exactly this one.
+const { PITCH, BOARD_Y, R_GLASS, R_LIQ, TUBE, LAYER_H, RIM_Y } = DECANT; // a vial's origin is the centre of its rim
 const LIFT = 0.06;
 const CARRY_Y = 0.16; // above the rims while carrying
 const CARRY_Z = 0.1; // in front of the other vials
@@ -38,44 +34,22 @@ const carryMs = (slots) => Math.min(360, 180 + 22 * slots);
 const colorOf = (c) => (c < 0 ? MURK : COLORS[c]);
 const isComplete = (cols, cap) => cols.length === cap && cols[0] >= 0 && cols.every((c) => c === cols[0]);
 
-function rackGeometry(w) {
-  const WOOD = '#9a6a3f';
-  const WOOD_DARK = '#6e4a2b';
-  return new Kit()
-    .box(w, 0.05, 0.22, WOOD, { y: BOARD_Y - 0.05 })
-    // A dark splash-back taller than any carried vial: the pour is always
-    // seen against a calm surface, never against the room.
-    .box(w, 0.62, 0.03, '#2a3338', { y: BOARD_Y, z: -0.08 })
-    // A rail across it, which is what keeps round-bottomed tubes upright.
-    .box(w, 0.02, 0.02, WOOD, { y: BOARD_Y + 0.29, z: -0.055 })
-    .box(0.035, 0.36, 0.22, WOOD_DARK, { x: -w / 2, y: BOARD_Y - 0.05 })
-    .box(0.035, 0.36, 0.22, WOOD_DARK, { x: w / 2, y: BOARD_Y - 0.05 })
-    .box(w, 0.018, 0.016, WOOD, { y: BOARD_Y, z: 0.075 })
-    .build();
-}
-
 export default {
   mount({ group, view: v0, send }) {
     const n = v0.vials.length;
     const cap = v0.cap;
-    const rackW = (n - 1) * PITCH + 0.2;
-    const slotX = (i) => (i - (n - 1) / 2) * PITCH;
+    const rackW = decantWidth(n);
+    const slotX = (i) => decantSlotX(n, i);
     const tweens = new Tweens();
     const glass = glassMaterial();
     const rimMat = toon('#dff6ff');
     const shine = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false });
 
-    group.add(solid(rackGeometry(rackW)));
+    group.add(solid(decantRackKit(n).build()));
 
     // Shared geometries for this rack.
-    const tubeGeo = new THREE.CylinderGeometry(R_GLASS, R_GLASS, TUBE, 18, 1, true).translate(0, -TUBE / 2, 0);
-    const bowlGeo = new THREE.SphereGeometry(R_GLASS, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(0, -TUBE, 0);
-    const rimGeo = new THREE.TorusGeometry(R_GLASS + 0.002, 0.006, 6, 20).rotateX(Math.PI / 2);
-    const shineGeo = new THREE.PlaneGeometry(0.008, TUBE * 0.8).translate(0, -TUBE * 0.5, 0);
-    const layerGeo = new THREE.CylinderGeometry(R_LIQ, R_LIQ, LAYER_H, 16).translate(0, LAYER_H / 2, 0);
-    const discGeo = new THREE.CylinderGeometry(R_LIQ + 0.0006, R_LIQ + 0.0006, 0.003, 16);
-    const capGeo = new THREE.SphereGeometry(R_LIQ, 16, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
-    const corkGeo = new THREE.CylinderGeometry(0.047, 0.037, 0.045, 12).translate(0, 0.005, 0);
+    const G = decantVialGeos();
+    const { tube: tubeGeo, bowl: bowlGeo, rim: rimGeo, shine: shineGeo, layer: layerGeo, disc: discGeo, cap: capGeo, cork: corkGeo } = G;
 
     const vials = [];
     for (let i = 0; i < n; i++) {
@@ -104,8 +78,7 @@ export default {
       const bowl = new THREE.Mesh(bowlGeo, glass);
       tube.renderOrder = bowl.renderOrder = 2;
       const rim = inked(new THREE.Mesh(rimGeo, rimMat));
-      const hl = new THREE.Mesh(shineGeo, shine);
-      hl.position.set(R_GLASS * 0.55, 0, R_GLASS * 0.8);
+      const hl = new THREE.Mesh(shineGeo, shine); // placed on the glass by its geometry
       hl.renderOrder = 3;
       const cork = inked(new THREE.Mesh(corkGeo, toon('#c79a64')));
       cork.visible = false;
@@ -185,7 +158,7 @@ export default {
           const top = k === d.cols.length - 1 || d.fill[k + 1] <= 0.001;
           // Dividers between pours; a column of unknown stuff reads as one.
           L.disc.visible = !(c < 0 && !top && d.cols[k + 1] < 0);
-          L.discMat.color.copy(L.mat.color).multiplyScalar(top ? 1.18 : 0.72);
+          L.discMat.color.copy(L.mat.color).multiplyScalar(top ? DECANT_SHADE.top : DECANT_SHADE.divider);
           if (V.flash > 0) {
             L.mat.color.lerp(WHITE, V.flash);
             L.discMat.color.lerp(WHITE, V.flash);
@@ -447,7 +420,7 @@ export default {
 
     const api = {
       frame() {
-        return { target: [0, 1.24, 0], elev: (18 * Math.PI) / 180, w: rackW + 0.45, h: 0.84, lever: [rackW / 2 + 0.085, 0.95, 0.06] };
+        return { target: [0, 1.24, 0], elev: (18 * Math.PI) / 180, w: rackW + 0.45, h: 0.84, lever: decantLeverAt(n) };
       },
       update(v, msg) {
         const prev = view;
@@ -552,7 +525,7 @@ export default {
         return view.vials[hover]?.length ? 'grab' : 'default';
       },
       destroy() {
-        for (const g of [tubeGeo, bowlGeo, rimGeo, shineGeo, layerGeo, discGeo, capGeo, corkGeo]) g.dispose();
+        for (const g of Object.values(G)) g.dispose();
       },
     };
     return api;

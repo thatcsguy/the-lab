@@ -90,9 +90,15 @@ export function glassMaterial() {
       varying vec3 vNormal;
       varying vec3 vViewDir;
       void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec4 p = vec4(position, 1.0);
+        vec3 n = normal;
+        #ifdef USE_INSTANCING
+          p = instanceMatrix * p; // the racks' vials are instanced (decant-racks.js)
+          n = mat3(instanceMatrix) * n;
+        #endif
+        vec4 mv = modelViewMatrix * p;
         vViewDir = -mv.xyz;
-        vNormal = normalMatrix * normal;
+        vNormal = normalMatrix * n;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
