@@ -15,17 +15,18 @@ the litter around them disappears, and the whole lab brightens as it gets cleane
 
 **Fuse boxes** hang on the walls all around the lab: 44 breaker cabinets with their doors folded
 back, on the outer walls, the partition baffles and the outside of the break-room and reading-room
-walls (18 small, 16 medium and 6 large ones, the small ones mostly near the break room). Each is
+walls (18 small, 16 medium and 6 large ones, the small ones nearest the break room). Each is
 Lights Out: a grid of modules (3x3, 4x4 or 5x5), each with a lamp over a toggle switch. A switch
 flips its own lamp and its neighbours'; light them all. The rule is drawn, with no words, on the
 inside of the door and on the strip over the board. A raised switch uncovers a bright window on
 its plate, so you can see what you have thrown. Point at a switch and its copper traces glow, with
 sparks running to the lamps it drives, which pulse toward the state they would take; point at a
 lamp and the traces that feed it glow blue. The restart lever sticks out of the side of the box. A
-fixed box keeps its lamps lit for everyone, lights its caged wall lamp and throws a warm pool of
+box's lamps show their real state to everyone in the room (the server sends a lit-lamp mask with
+its station updates). A fixed box lights its caged wall lamp and throws a warm pool of
 light on the wall and floor around it; broken ones sputter. Four heavy, hazard-striped boxes have
-odd wiring (knight and king moves; three "feeder" lamps that only their own switch drives give a
-forced first move) and each powers something big through a thick conduit painted in its colour:
+odd wiring (knight and king moves along a hidden order: a dark lamp with one unsettled feeder
+forces it, which settles most of the box, with a couple of spots where two lamps must be compared) and each powers something big through a thick conduit painted in its colour:
 the mega vat, the server tower, the kiln and a bank of work lights. They stay dead, with a red
 status lamp blinking on their junction box and the ceiling panels over them dark, until their box
 is fixed; then they flash on.
