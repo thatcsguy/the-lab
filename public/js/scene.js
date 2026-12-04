@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Kit, toonVC, outlineMaterial, gradientMap } from './geom.js';
 import { PALETTE } from '/shared/puzzles/palette.js';
 import { rng, hashString } from '/shared/rng.js';
+import { buildMonster } from './monster.js';
 
 const C = PALETTE.map((p) => p.hex);
 // Fog runs from near to far; the background is the fog colour.
@@ -284,6 +285,11 @@ export function buildLab() {
     panels.instanceColor.needsUpdate = true;
   });
 
+  // ---- The monster on its slab, and the machine that wakes it -----------------------
+  const monster = buildMonster(scene, { coneTexture, poolTexture });
+  for (const m of monster.overhead) overhead.push(m);
+  animated.push((t, dt) => monster.update(dt));
+
   // ---- Signs ---------------------------------------------------------------------
   const board = scoreboard(scene);
   wallArt(scene);
@@ -314,7 +320,9 @@ export function buildLab() {
       hemiBase = DIRTY.hemi + (CLEAN.hemi - DIRTY.hemi) * k;
       hemi.intensity = hemiBase * overviewLift;
       board.set(p);
+      monster.setProgress(p);
     },
+    monster,
     // steps: every station's 0..10; changed: station indices that moved (or null for all)
     setLocal(steps, changed) {
       litter.refresh(steps, changed);

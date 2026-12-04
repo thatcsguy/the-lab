@@ -42,6 +42,18 @@ const SOFT_WEIGHTS = [
 // Places items can sit on top of.
 const TOPS = new Set(['crate', 'crateStack', 'boxPile', 'pallet', 'drum', 'barrel', 'trolley']);
 
+// The monster's slab and machine, relative to LAYOUT.landmarks.monster.
+// Slab to jar rack 1.75 m, slab to console 1.15 m: you can walk all the way
+// round. The slab and the rack are taller than they look (the body on top,
+// the jars) so nobody hops up and stands on the patient.
+export const MONSTER_PARTS = [
+  { id: 'slab', type: 'slab', x: 0, z: 0, w: 4.2, d: 1.7, h: 1.5 },
+  { id: 'pylon-w', type: 'pylon', x: -2.6, z: -2.7, w: 1.2, d: 1.2, h: 4.6 },
+  { id: 'pylon-e', type: 'pylon', x: 2.6, z: -2.7, w: 1.2, d: 1.2, h: 4.6 },
+  { id: 'jars', type: 'jarRack', x: 0, z: -2.9, w: 3.6, d: 0.6, h: 1.5 },
+  { id: 'console', type: 'switchConsole', x: 3.6, z: 0, w: 0.7, d: 1.1, h: 1.4 },
+];
+
 function pickWeighted(r, list) {
   const total = list.reduce((a, [, w]) => a + w, 0);
   let x = r() * total;
@@ -146,6 +158,14 @@ export function generateMess(L) {
   // Keep the kiln's pinwheel spot clear until the clusters go down.
   const kilnPad = { x: LM.kiln.x, z: LM.kiln.z, w: 6, d: 6 };
   grid.mark(resv, kilnPad);
+
+  // The monster on its slab, the machine round it (public/js/monster.js draws
+  // it all). Colliders only; the pad keeps a walkway all the way round.
+  if (LM.monster) {
+    const M = LM.monster;
+    for (const p of MONSTER_PARTS) addFurn({ ...p, id: `monster-${p.id}`, x: M.x + p.x, z: M.z + p.z, render: false });
+    grid.mark(resv, M.pad);
+  }
 
   // ---- 1b. The Reading Room ------------------------------------------------
   const bookcases = [];
@@ -734,7 +754,7 @@ export function generateMess(L) {
     const loose = BOOKS.length - SERIES.filter((x) => x.tier !== 'hard').length; // one volume of each easy/medium series starts shelved
     let have = bookSpots.reduce((a, s) => a + s.n, 0);
     const sizes = Object.entries(LIB.pileSizes).map(([k, w]) => [Number(k), w]);
-    const far = (x, z, d) => bookSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= d) && itemSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= 0.7);
+    const far = (x, z, d) => bookSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= d) && itemSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= 0.9);
     const tops = clutter.filter((c) => TOPS.has(c.kind) && !itemSpots.some((s) => Math.hypot(s.x - c.x, s.z - c.z) < 0.5));
     const usedTops = new Set();
     for (let tries = 0; have < loose && tries < 60000; tries++) {
@@ -795,7 +815,7 @@ export function generateMess(L) {
         const big = k0 === 'puddle' || k0 === 'grime';
         if (!big && core[grid.idx(x, z)]) continue;
         if (k0 === 'stool' || k0 === 'cone' || k0 === 'bucket') {
-          if (grid.any(core, { x, z, w: 0.5, d: 0.5 }, 0.1)) continue;
+          if (grid.any(core, { x, z, w: 0.5, d: 0.5 }, 0.1) || grid.any(resv, { x, z, w: 0.5, d: 0.5 }, 0)) continue;
         }
         soft.push({ kind: k0, x, z, ry: r() * Math.PI * 2, s: 0.7 + r() * 0.6, near: link(x, z), at: r.float(0.15, 0.95), seed: (r() * 1e9) | 0 });
         k++;

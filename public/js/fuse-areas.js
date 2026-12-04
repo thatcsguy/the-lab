@@ -36,7 +36,7 @@ const ATTACH = {
   kiln: { y: 4.55, off: 0.5 },
   workLights: { y: null, off: 0 },
 };
-const POOL = 3; // real lights shared by the fixed boxes nearest the camera
+const POOL = 2; // real lights shared by the fixed boxes nearest the camera (2 keeps the lab at 18 lights)
 
 function radial(cx, cy, r, size = 128, stops = [[0, 1], [0.35, 0.5], [1, 0]]) {
   const c = document.createElement('canvas');

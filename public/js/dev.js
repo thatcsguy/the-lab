@@ -11,10 +11,12 @@
 //   ?book=12&hold=1      join next to loose book 12 (and pick it up)
 //   ?fuse=12&power=4     fix 12 random normal fuse boxes and 4 chaotic ones (their features power up)
 //   &powers=kiln         ...only the chaotic box that powers that feature
+//   ?meta=0.4            force the monster machine's charge (jars, toroids); ?meta=1 plays the finale
 //   ?hud=0               no-op (there is no HUD any more); kept so old URLs work
 // From the console: lab.dev.goto('pat-004'), lab.dev.open('shd-010'),
 // lab.dev.solve(50, 20), lab.dev.reset(), lab.dev.overviewOn(true),
-// lab.dev.file(40), lab.dev.gotoCab('cab-01'), lab.dev.gotoItem(12), lab.dev.answer()
+// lab.dev.file(40), lab.dev.gotoCab('cab-01'), lab.dev.gotoItem(12), lab.dev.answer(),
+// lab.dev.meta(0.4) / lab.dev.meta(1) (the finale) / lab.dev.meta(null) (back to the real progress)
 import { STATIONS, BUILT } from '/shared/lab-layout.js';
 
 export function setupDev({ net, me, lab, params }) {
@@ -79,12 +81,18 @@ export function setupDev({ net, me, lab, params }) {
       net.send({ t: 'event', kind: 'dev.answer' });
     },
     lastAnswer: null,
+    // Force the monster machine's charge, 0..1 (1 throws the switch); null = real progress.
+    meta(k = null) {
+      lab.monster.setMeta(k);
+    },
     overviewOn(on = true) {
       dev.overview = on;
       lab.setOverview(on);
     },
     onWelcome() {
       if (dev.overview) lab.setOverview(true);
+      const meta = params.get('meta');
+      if (meta != null && meta !== '') dev.meta(Number(meta));
       const solve = Number(params.get('solve')) || 0;
       const partial = Number(params.get('partial')) || 0;
       if (solve || partial) dev.solve(solve, partial, Number(params.get('seed')) || 1);
