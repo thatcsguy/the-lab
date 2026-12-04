@@ -23,6 +23,7 @@ import { paintCover, paintSpine, paintPlain } from './book-art.js';
 const UP = new THREE.Vector3(0, 1, 0);
 const FWD = new THREE.Vector3(0, 0, 1);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const HELD_LIFT = 0.72; // of the loose books' brightness floor
 
 // Atlas cells: cover | spine (up to SPINE_W, drawn at the book's own aspect) | back + pages.
 const COVER_W = 140;
@@ -331,7 +332,8 @@ export function buildBooks(scene, { anchorOf }) {
       anchor.matrixWorld.decompose(tp, tq, sv);
       const below = stackY.get(`${st[1]}:${st[2]}`) ?? 0;
       tp.y += -0.22 + below + (it.B.t * LOOSE_SCALE) / 2;
-      tq.multiply(q2.setFromAxisAngle(UP, (st[2] % 2 ? 0.12 : -0.1) + ((it.b * 7) % 5) * 0.03)).multiply(LIE);
+      // Spines out, away from the carrier's chest, each book a little askew.
+      tq.multiply(q2.setFromAxisAngle(UP, Math.PI + (st[2] % 2 ? 0.09 : -0.08) + (((it.b * 7) % 5) - 2) * 0.03)).multiply(LIE);
       return true;
     }
     slotWorld(st[1], st[2], it.b, { pos: tp, quat: tq });
@@ -359,7 +361,9 @@ export function buildBooks(scene, { anchorOf }) {
     if (!visible || it.hidden) mesh.setMatrixAt(it.b, ZERO);
     else mesh.setMatrixAt(it.b, m4.compose(it.pos, it.quat, sv.copy(it.scale).multiplyScalar(it.mul)));
     mesh.instanceMatrix.needsUpdate = true;
-    const l = (it.mul - 1) / (LOOSE_SCALE - 1);
+    // Carried books sit higher, nearer the lamps: a lower floor keeps the
+    // stack from being the brightest thing in frame.
+    const l = ((it.mul - 1) / (LOOSE_SCALE - 1)) * (it.st?.[0] === 1 ? HELD_LIFT : 1);
     if (lift.array[it.b] !== l) {
       lift.array[it.b] = l;
       lift.needsUpdate = true;

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { STATIONS, LAYOUT } from '/shared/lab-layout.js';
 import { rng } from '/shared/rng.js';
 import { PROP_BUILDERS, BEACON, propKey } from './props.js';
-import { toonVC, outlineMaterial } from './geom.js';
+import { toonVC, outlineMaterial, distanceFade } from './geom.js';
 import { disposeTree } from './puzzles/kit3d.js';
 import { buildDecantRacks } from './decant-racks.js';
 
@@ -110,7 +110,8 @@ function keycapSprite(label = 'F') {
   g.fillStyle = '#16211d';
   rr(6, 8, 52, 52, 12);
   g.fill();
-  g.fillStyle = '#f4efe2';
+  // Aged bone, not paper white: it reads, but is not the brightest thing in frame.
+  g.fillStyle = '#b9ad8f';
   rr(8, 6, 48, 46, 10);
   g.fill();
   g.fillStyle = '#16211d';
@@ -120,7 +121,7 @@ function keycapSprite(label = 'F') {
   g.fillText(label, 32, 30);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, sizeAttenuation: false }));
   sp.scale.set(0.035, 0.035, 1);
   sp.renderOrder = 50;
   return sp;
@@ -146,6 +147,8 @@ export function buildStations(scene) {
   const outlines = new Map(); // ink width -> material
   const outlineOf = (w) => outlines.get(w) ?? outlines.set(w, outlineMaterial(w)).get(w);
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
+  // The racks' unlit liquids fade with distance, as on the live rack (geom.js).
+  const liquidMat = distanceFade(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
   const slot = new Map(); // station idx -> { type, i }
   const straight = []; // idx -> Matrix4 when clean
   const crooked = []; // idx -> Matrix4 while dirty (knocked a few degrees askew)
@@ -174,7 +177,7 @@ export function buildStations(scene) {
     };
     T.base = mk(props.base);
     // Mess A lies flat (no outline); a layer may be unlit (the racks' liquids).
-    T.mess = props.mess.map((g, k) => (props.messUnlit?.[k] ? mk(g, glowMat, false) : mk(g, toonVC, k !== 0)));
+    T.mess = props.mess.map((g, k) => (props.messUnlit?.[k] ? mk(g, liquidMat, false) : mk(g, toonVC, k !== 0)));
     T.clean = mk(props.clean);
     T.glow = props.glow ? mk(props.glow, glowMat, false) : null;
     T.stations.forEach((s, i) => {

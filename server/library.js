@@ -165,9 +165,10 @@ export class LibraryManager {
   pileAt(player, p) {
     const stack = this.stackOf(player);
     let y = 0;
-    const ry = player.yaw ?? 0;
+    // Spines out, as they were carried: away from the one who set them down.
+    const ry = (player.yaw ?? 0) + Math.PI;
     for (const b of stack.splice(0)) {
-      this.set(b, [0, round(p.x + (this.r() - 0.5) * 0.04), round(y), round(p.z + (this.r() - 0.5) * 0.04), round(ry + (this.r() - 0.5) * 0.8)]);
+      this.set(b, [0, round(p.x + (this.r() - 0.5) * 0.04), round(y), round(p.z + (this.r() - 0.5) * 0.04), round(ry + (this.r() - 0.5) * 0.3)]);
       y += BOOKS[b].t * LOOSE_SCALE;
     }
   }

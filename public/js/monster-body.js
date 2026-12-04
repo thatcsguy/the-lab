@@ -19,8 +19,13 @@ const SKIN_BLOTCH = '#3c463e';
 const SKIN_BRUISE = '#4a4048';
 const SKIN2 = '#6a6240';
 const SKIN2_SHADE = '#433f30';
-// The right forearm and hand: a third donor, dusky and warmer.
-const SKIN3 = '#5f5449';
+// The right forearm and hand: a third donor, waxy and dusky, the blood
+// pooled toward the hand that hangs off the slab, with dark nails.
+const SKIN3 = '#625a42';
+const SKIN3_SHADE = '#423f2e';
+const SKIN3_LIVOR = '#463c32';
+const SKIN3_BRUISE = '#3a3240';
+const NAIL = '#2c2622';
 const LIPS = '#262420';
 const HAIR = '#1f1a16';
 const HAIR_LIGHT = '#3b342c';
@@ -303,8 +308,25 @@ function rod(a, b, r0, r1 = r0, seg = 12) {
   g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
   return g;
 }
+// Give a plain geometry per-vertex colour: shade(p, c) sets c from the
+// vertex's own (untransformed) position. Ready for put().
+function colored(g, shade) {
+  const pos = g.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const p = new THREE.Vector3();
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    shade(p.fromBufferAttribute(pos, i), c);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (g.attributes.uv) g.deleteAttribute('uv');
+  return g;
+}
 // A limb segment from a to b: a rounded, slightly bulging form, not a pipe.
-function limb(k, a, b, r0, r1, col) {
+// `shade(t, p, c)`, if given, colours it along its length (t 0 at a, 1 at b;
+// p in the segment's own frame, x along it).
+function limb(k, a, b, r0, r1, col, shade) {
   const len = a.distanceTo(b);
   const g = blob([len / 2 + Math.min(r0, r1) * 0.5, 1, 1], [0.8, 0.9, 0.9], 16, (p) => {
     const t = clamp01(p.x / len + 0.5);
@@ -312,9 +334,21 @@ function limb(k, a, b, r0, r1, col) {
     p.y *= r;
     p.z *= r;
   });
+  if (shade) colored(g, (p, c) => shade(clamp01(p.x / len + 0.5), p, c));
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(1, 0, 0), b.clone().sub(a).normalize()));
   g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
-  k.add(g, col);
+  if (shade) put(k, g);
+  else k.add(g, col);
+}
+// The donor forearm: mottled wax, a bruise just below the stitched cuff on
+// the side you see, darker toward the hanging hand.
+function donorTint(t, p, c) {
+  c.set(SKIN3);
+  const b = blot(p.x, p.y, p.z, 34);
+  if (b > 0.2) c.lerp(C(SKIN3_SHADE), Math.min(0.6, (b - 0.2) * 1.5));
+  c.lerp(C(SKIN3_LIVOR), 0.55 * sm(0.35, 1.0, t));
+  const bruise = Math.exp(-(((t - 0.24) / 0.08) ** 2)) * sm(-0.02, 0.06, p.z) * sm(-0.06, 0.02, p.y);
+  c.lerp(C(SKIN3_BRUISE), Math.min(0.75, bruise));
 }
 function stitchRing(k, at, axis, r) {
   const q = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), axis);
@@ -332,16 +366,25 @@ function hand(k, wr, dir, up, curl, col, S = 1.3) {
   const basis = new THREE.Matrix4().makeBasis(side, nUp, dir).multiply(new THREE.Matrix4().makeScale(S, S, S));
   const at = (g, x, y, z) => g.applyMatrix4(new THREE.Matrix4().makeTranslation(x, y, z)).applyMatrix4(basis).translate(wr.x, wr.y, wr.z);
   k.add(at(blob([0.085, 0.04, 0.1], [0.5, 0.7, 0.6]), 0, 0, 0.1), col);
+  const base = C(col);
+  const nail = C(NAIL);
   for (let i = 0; i < 4; i++) {
     const x = -0.06 + i * 0.04;
     const len = [0.1, 0.12, 0.115, 0.09][i];
     const c = curl * (1 + i * 0.05);
-    // Two knuckled segments.
-    const s1 = blob([0.021, 0.021, len * 0.3], [0.7, 0.7, 0.7]).translate(0, 0, len * 0.27).applyMatrix4(new THREE.Matrix4().makeRotationX(c * 0.6));
-    k.add(at(s1, x, -0.004, 0.19), col);
+    // Two knuckled segments: a crease at each knuckle, a dark nail at the tip.
+    const crease = (z, h) => (p, cc) => cc.copy(base).multiplyScalar(1 - 0.32 * Math.exp(-(((p.z - z) / h) ** 2)));
+    const s1 = colored(blob([0.021, 0.021, len * 0.3], [0.7, 0.7, 0.7]), crease(-len * 0.3, len * 0.07));
+    s1.translate(0, 0, len * 0.27).applyMatrix4(new THREE.Matrix4().makeRotationX(c * 0.6));
+    put(k, at(s1, x, -0.004, 0.19));
     const tip = V(0, 0, len * 0.55).applyAxisAngle(V(1, 0, 0), c * 0.6);
-    const s2 = blob([0.019, 0.019, len * 0.28], [0.7, 0.7, 0.7]).translate(0, 0, len * 0.25).applyMatrix4(new THREE.Matrix4().makeRotationX(c * 1.2));
-    k.add(at(s2, x, -0.004 + tip.y, 0.19 + tip.z), col);
+    const s2 = colored(blob([0.019, 0.019, len * 0.28], [0.7, 0.7, 0.7]), (p, cc) => {
+      crease(-len * 0.28, len * 0.07)(p, cc);
+      const u = p.z / (len * 0.28);
+      cc.lerp(nail, 0.8 * sm(0.45, 0.7, u) * sm(-0.004, 0.006, p.y));
+    });
+    s2.translate(0, 0, len * 0.25).applyMatrix4(new THREE.Matrix4().makeRotationX(c * 1.2));
+    put(k, at(s2, x, -0.004 + tip.y, 0.19 + tip.z));
   }
   const th = blob([0.022, 0.024, 0.055], [0.7, 0.7, 0.7]).translate(0, 0, 0.05).applyMatrix4(new THREE.Matrix4().makeRotationY(0.7 - curl * 0.3));
   k.add(at(th, 0.08, -0.01, 0.06), col);
@@ -576,13 +619,15 @@ export function buildBody({ poolTexture, EDGE = 0.78 }) {
     addKit(k, shoulder);
     const WR = V(0.08, -0.54, 0.07);
     const f = new Kit({ grade: false });
-    limb(f, V(0, 0, 0), WR, 0.12, 0.09, SKIN3);
+    limb(f, V(0, 0, 0), WR, 0.12, 0.09, SKIN3, donorTint);
     stitchRing(f, WR.clone().multiplyScalar(0.12), WR.clone().normalize(), 0.122);
     addKit(f, elbow);
+    // The hand carries on from the forearm's darkened wrist.
+    const HAND3 = C(SKIN3).lerp(C(SKIN3_LIVOR), 0.55);
     const limp = new Kit({ grade: false });
-    hand(limp, WR, WR.clone().normalize(), V(0, 0, 1), 0.55, SKIN3);
+    hand(limp, WR, WR.clone().normalize(), V(0, 0, 1), 0.55, HAND3);
     const fist = new Kit({ grade: false });
-    hand(fist, WR, WR.clone().normalize(), V(0, 0, 1), 1.55, SKIN3);
+    hand(fist, WR, WR.clone().normalize(), V(0, 0, 1), 1.55, HAND3);
     var limpHand = addKit(limp, elbow);
     var fistHand = addKit(fist, elbow);
     fistHand.visible = false;

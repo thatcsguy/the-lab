@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { STATIONS } from '/shared/lab-layout.js';
 import { PALETTE } from '/shared/puzzles/palette.js';
-import { Kit } from './geom.js';
+import { Kit, distanceFade } from './geom.js';
 import { DECANT, LEVER_UP, decantCount, decantSlotX, decantLeverAt, decantVialGeos, decantLiquid } from './props.js';
 import { glassMaterial, outline, toon } from './puzzles/kit3d.js';
 
@@ -51,9 +51,10 @@ export function buildDecantRacks(scene) {
   };
   const glassGeo = mergeTwo(G.tube, G.bowl);
   const glass = mk(glassGeo, glassMaterial(), nv, { order: 2 });
-  const shine = mk(G.shine, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false }), nv, { order: 3 });
+  // Liquid and highlight are unlit, so they fade with distance (geom.js).
+  const shine = mk(G.shine, distanceFade(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false })), nv, { order: 3 });
   const rims = mk(G.rim, toon('#6f7c74'), nv, { ink: true });
-  const liquid = mk(liquidGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), nv, { colors: true });
+  const liquid = mk(liquidGeo, distanceFade(new THREE.MeshBasicMaterial({ vertexColors: true })), nv, { colors: true });
   const corks = mk(G.cork, toon('#c79a64'), nv, { ink: true });
   // The lever's bare arm and its unlit lamp (plate and knob are in the prop).
   const armGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.09, 8).translate(0, 0.045, 0);

@@ -90,6 +90,18 @@ export class Kit {
     g.rotateX(-Math.PI / 2);
     return this.add(g, color, o);
   }
+  // Darken the part just added, vertex by vertex: fn(x, y, z) gives a factor
+  // (1 = as painted) from its position as placed.
+  shade(fn) {
+    const g = this.parts[this.parts.length - 1];
+    const pos = g.attributes.position;
+    const col = g.attributes.color;
+    for (let i = 0; i < pos.count; i++) {
+      const k = fn(pos.getX(i), pos.getY(i), pos.getZ(i));
+      col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k);
+    }
+    return this;
+  }
   // Run fn(kit) with the grade switched off (puzzle parts inside a graded prop).
   ungraded(fn) {
     const was = this.graded;
@@ -202,5 +214,25 @@ export function beamMaterial({ color = 0xffffff, opacity = 0.05, edge = 1.6, fal
   });
   Object.defineProperty(m, 'opacity', { get: () => uniforms.uOpacity.value, set: (v) => { uniforms.uOpacity.value = v; }, configurable: true });
   m.color = uniforms.uColor.value;
+  return m;
+}
+
+// Unlit colours (the decanting racks' liquids and highlights) fade with
+// distance from the camera: full strength within `near` metres, down to `min`
+// beyond `far`. Hue is kept; only brightness drops, so a rack across a dark
+// hall no longer outshines everything near it, while one you stand at (and
+// every close-up) is drawn exactly as before.
+export const FADE = { near: 3, far: 8, min: 0.5 };
+export function distanceFade(m, { near = FADE.near, far = FADE.far, min = FADE.min } = {}) {
+  const key = `fade:${near}:${far}:${min}`;
+  m.customProgramCacheKey = () => key;
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vFadeD;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFadeD = length(mvPosition.xyz);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFadeD;')
+      .replace('#include <opaque_fragment>', `outgoingLight *= mix(1.0, ${min.toFixed(3)}, smoothstep(${near.toFixed(2)}, ${far.toFixed(2)}, vFadeD));\n#include <opaque_fragment>`);
+  };
   return m;
 }

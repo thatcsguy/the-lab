@@ -7,6 +7,7 @@ import { PALETTE } from '/shared/puzzles/palette.js';
 import { canPourView } from '/shared/puzzles/decanting.js';
 import { DECANT, DECANT_SHADE, decantRackKit, decantVialGeos, decantWidth, decantSlotX, decantLeverAt } from '../props.js';
 import { Tweens, ease, clamp01, lerp, solid, glassMaterial, inked, toon, stretch, unitCylinder } from './kit3d.js';
+import { distanceFade } from '../geom.js';
 
 // The rack and its vials are shared with the instanced prop (props.js), so
 // the rack left standing once you are done is exactly this one.
@@ -43,7 +44,8 @@ export default {
     const tweens = new Tweens();
     const glass = glassMaterial();
     const rimMat = toon('#6f7c74'); // dull green-grey glass
-    const shine = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false });
+    // Unlit liquid and highlights fade with distance, like the rack props (geom.js).
+    const shine = distanceFade(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false }));
 
     group.add(solid(decantRackKit(n).build()));
 
@@ -72,8 +74,8 @@ export default {
       for (let k = 0; k < cap; k++) {
         const lg = new THREE.Group();
         lg.position.y = -TUBE + k * LAYER_H;
-        const mat = new THREE.MeshBasicMaterial({ color: MURK.clone(), vertexColors: true });
-        const discMat = new THREE.MeshBasicMaterial({ color: MURK.clone() });
+        const mat = distanceFade(new THREE.MeshBasicMaterial({ color: MURK.clone(), vertexColors: true }));
+        const discMat = distanceFade(new THREE.MeshBasicMaterial({ color: MURK.clone() }));
         const body = new THREE.Mesh(layerGeo, mat);
         const disc = new THREE.Mesh(discGeo, discMat);
         disc.position.y = LAYER_H;
@@ -81,7 +83,7 @@ export default {
         liq.add(lg);
         layers.push({ g: lg, mat, discMat, disc, want: MURK.clone(), shown: false, lastC: null, reveal: null });
       }
-      const bottom = new THREE.Mesh(capGeo, new THREE.MeshBasicMaterial({ color: MURK.clone(), vertexColors: true }));
+      const bottom = new THREE.Mesh(capGeo, distanceFade(new THREE.MeshBasicMaterial({ color: MURK.clone(), vertexColors: true })));
       bottom.position.y = -TUBE;
       liq.add(bottom);
       const tube = new THREE.Mesh(tubeGeo, glass);
@@ -98,7 +100,7 @@ export default {
     }
 
     // The stream of liquid during a pour.
-    const streamMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    const streamMat = distanceFade(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
     const stream = new THREE.Mesh(unitCylinder, streamMat);
     stream.visible = false;
     group.add(stream);
