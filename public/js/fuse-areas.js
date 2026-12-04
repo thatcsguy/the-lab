@@ -105,14 +105,14 @@ export function buildFuseAreas({ scene, stations, lab }) {
     // The pale baffle walls take an additive wash far brighter than the dark
     // outer walls: scale it down there so it never burns out to white.
     const washK = wall ? 0.42 : 1;
-    // The board's lamps, lit for everyone once the box is fixed.
+    // The board's buttons, lit for everyone once the box is fixed.
     const G = fuseGrid(big, FUSE_N[s.tier] ?? 4);
     const lamps = [];
     for (let k = 0; k < G.n * G.n; k++) {
-      const L = G.lamp(k);
-      lamps.push(at(L.x, L.y, G.boardZ + 0.009));
+      const L = G.cell(k);
+      lamps.push(at(L.x, L.y, G.boardZ + 0.0115));
     }
-    return { s, big, D, M, wash, pool, bulb, lightAt, washK, lamps, lampR: G.pitch * 0.15, seed: ((s.idx * 0.6180339) % 1) * 10, on: 0, t0: null, solved: false, look: 0, shown: -1 };
+    return { s, big, D, M, wash, pool, bulb, lightAt, washK, lamps, lampR: G.btn, seed: ((s.idx * 0.6180339) % 1) * 10, on: 0, t0: null, solved: false, look: 0, shown: -1 };
   });
 
   // ---- Instanced layers -------------------------------------------------------
@@ -138,14 +138,14 @@ export function buildFuseAreas({ scene, stations, lab }) {
     washes.setColorAt(i, col.setRGB(0, 0, 0));
     pools.setColorAt(i, col.setRGB(0, 0, 0));
   });
-  // Board lamps of fixed boxes: a dome each and a little glow.
+  // Board buttons of fixed boxes: a lit square each and a little glow.
   const lampBase = [];
   let lampCount = 0;
   for (const b of box) {
     lampBase.push(lampCount);
     lampCount += b.lamps.length;
   }
-  const domes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: LAMP_LIT }), lampCount);
+  const domes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: LAMP_LIT }), lampCount);
   const lampGlowPos = new Float32Array(lampCount * 3).fill(-100);
   const lampGlowGeo = new THREE.BufferGeometry();
   lampGlowGeo.setAttribute('position', new THREE.BufferAttribute(lampGlowPos, 3));
@@ -159,7 +159,7 @@ export function buildFuseAreas({ scene, stations, lab }) {
     b.lamps.forEach((P, k) => {
       const at = lampBase[i] + k;
       const on = (mask >> k) & 1;
-      domes.setMatrixAt(at, on ? m4.compose(P, boxQ[i], tmp.set(b.lampR, b.lampR, b.lampR * 0.8)) : ZERO);
+      domes.setMatrixAt(at, on ? m4.compose(P, boxQ[i], tmp.set(b.lampR, b.lampR, 0.004)) : ZERO);
       if (on) lampGlowPos.set([P.x, P.y, P.z], at * 3);
       else lampGlowPos.set([0, -100, 0], at * 3);
     });
