@@ -51,11 +51,16 @@ export class StationManager {
     return e;
   }
 
-  // A puzzle may export look(state): a small number that says how the station
-  // looks to everyone (the fuse boxes' lit lamps, as a bit mask).
+  // A puzzle may export look(state): a small value that says how the station
+  // looks to everyone (the fuse boxes' lit lamps as a bit mask; a solved
+  // decanting rack's colour per vial). undefined means no look.
   lookOf(idx) {
-    const puz = PUZZLES[this.entries[idx].def.type];
-    return puz.look ? puz.look(this.get(idx).state) : undefined;
+    const e = this.entries[idx];
+    const puz = PUZZLES[e.def.type];
+    if (!puz.look) return undefined;
+    // Only solved racks have a look, and an ungenerated one is never solved.
+    if (puz.lookIfSolved && !e.state) return undefined;
+    return puz.look(this.get(idx).state);
   }
 
   summary() {
@@ -63,7 +68,10 @@ export class StationManager {
       hash: BUILT.hash,
       steps: this.entries.map((e) => e.step),
       occ: this.entries.flatMap((e, i) => (e.occ ? [[i, e.occ]] : [])),
-      looks: this.entries.flatMap((e, i) => (PUZZLES[e.def.type].look ? [[i, this.lookOf(i)]] : [])),
+      looks: this.entries.flatMap((e, i) => {
+        const look = this.lookOf(i);
+        return look === undefined ? [] : [[i, look]];
+      }),
     };
   }
 

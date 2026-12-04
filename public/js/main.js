@@ -89,6 +89,12 @@ let fil = null; // { data, items, cabinets, view, state: [], slots: [[]], holder
 const CASE_REACH = 1.6;
 let lib = null; // { books, room, state: [], slots: [[]], stacks: Map(pid -> [b]), sel, pre: Set, shelf, read }
 
+// A station's public look goes to whatever draws that kind of station.
+function setLook(idx, look) {
+  if (STATIONS[idx]?.type === 'decanting') stations.setLook(idx, look);
+  else fuse.setLook(idx, look);
+}
+
 const ui = new StationView({
   scene: lab.scene,
   camera,
@@ -131,7 +137,7 @@ const net = new Net({
     applyWorld(msg.world);
     if (msg.stations) {
       msg.stations.steps.forEach((step, idx) => stations.setStation(idx, step, 0));
-      for (const [idx, look] of msg.stations.looks ?? []) fuse.setLook(idx, look);
+      for (const [idx, look] of msg.stations.looks ?? []) setLook(idx, look);
       for (const [idx, pid] of msg.stations.occ) {
         stations.setStation(idx, msg.stations.steps[idx], pid, colorOf(pid));
         workingAt.set(pid, idx);
@@ -180,7 +186,7 @@ const net = new Net({
   },
   st(msg) {
     for (const [idx, step, occ, look] of msg.u) {
-      if (look !== undefined) fuse.setLook(idx, look);
+      if (look !== undefined) setLook(idx, look);
       const prevOcc = stations.occ[idx];
       if (prevOcc && workingAt.get(prevOcc) === idx) workingAt.delete(prevOcc);
       if (occ) workingAt.set(occ, idx);

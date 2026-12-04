@@ -246,9 +246,57 @@ test('fusebox: the public look is the lit-lamp mask, sent with station updates',
   st.touch(idx);
   st.flush();
   assert.deepEqual(sent.at(-1).u[0], [idx, 0, 0, mask]);
-  // Other puzzles send no look.
-  const other = STATIONS.find((x) => x.type !== 'fusebox').idx;
-  st.touch(other);
+  // Puzzles without a look send none, and neither does a rack still being worked.
+  for (const type of ['patchpanel', 'shards', 'decanting']) {
+    const other = STATIONS.find((x) => x.type === type).idx;
+    st.touch(other);
+    st.flush();
+    assert.equal(sent.at(-1).u[0].length, 3, type);
+  }
+});
+
+test('decanting: rack sizes are the ones the client props are built for', () => {
+  const want = { easy: 6, medium: 8, hard: 10, hidden: 8 };
+  for (const [tier, n] of Object.entries(want)) {
+    assert.equal(decanting.generate(5, tier).vials.length, n, tier);
+    assert.equal(decanting.TIERS[tier].colours + decanting.TIERS[tier].empty, n, tier);
+  }
+});
+
+test('decanting: a solved rack has its final vials as its look, so everyone sees the rack that was solved', () => {
+  for (const tier of Object.keys(decanting.TIERS)) {
+    const s = decanting.generate(77, tier);
+    assert.equal(decanting.look(s), undefined);
+    decanting.devSolve(s, 1);
+    assert.equal(s.solved, true);
+    const look = decanting.look(s);
+    assert.equal(look.length, s.vials.length);
+    s.vials.forEach((v, i) => {
+      if (!v.length) return assert.equal(look[i], -1);
+      assert.equal(v.length, 4);
+      for (const l of v) assert.equal(l.c, look[i]);
+    });
+    // Every colour of the rack is there, once.
+    const cols = look.filter((c) => c >= 0);
+    assert.equal(new Set(cols).size, cols.length);
+    assert.equal(cols.length, decanting.TIERS[tier].colours);
+  }
+});
+
+test('decanting: the server sends the look of a solved rack, without dealing untouched racks', async () => {
+  const { StationManager } = await import('../server/stations.js');
+  const { STATIONS } = await import('../shared/lab-layout.js');
+  const sent = [];
+  const st = new StationManager({ send() {}, broadcast: (m) => sent.push(m), warmup: false });
+  const racks = STATIONS.filter((s) => s.type === 'decanting');
+  assert.deepEqual(st.summary().looks.filter(([i]) => STATIONS[i].type === 'decanting'), []);
+  assert.ok(racks.every((s) => st.entries[s.idx].state === null), 'summary dealt a rack');
+  const idx = racks[0].idx;
+  st.devSolve(1, 0, 1, (d) => d.idx === idx);
+  const look = decanting.look(st.get(idx).state);
+  assert.ok(Array.isArray(look));
+  assert.deepEqual(st.summary().looks.find(([i]) => i === idx), [idx, look]);
   st.flush();
-  assert.equal(sent.at(-1).u[0].length, 3);
+  const u = sent.at(-1).u.find(([i]) => i === idx);
+  assert.deepEqual(u, [idx, 10, 0, look]);
 });

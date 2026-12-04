@@ -10,14 +10,15 @@
 //
 // Server -> client
 //   { t: 'welcome', id, time, players, world, stations }  reply to hello; players = [PlayerInfo],
-//                                           world = shared state, stations = { hash, steps: [0..10], occ: [[s, playerId]] }
+//                                           world = shared state, stations = { hash, steps: [0..10], occ: [[s, playerId]], looks: [[s, look]] }
 //   { t: 'join', player }                   another player arrived (PlayerInfo)
 //   { t: 'leave', id }                      a player left
 //   { t: 'snap', time, p: [[id, x, y, z, yaw], ...] }   pose snapshot, ~NET.snapHz times a second
 //   { t: 'correct', x, y, z, yaw? }         server rejected (or moved) your pose; snap to this
 //   { t: 'world', patch }                   shared world state changed (merge patch into world)
 //   { t: 'event', kind, by, data }          transient event for everyone (emotes, effects, puz.solved)
-//   { t: 'st', u: [[s, step, occupantId]] }  coarse station progress for everyone (step 10 = solved)
+//   { t: 'st', u: [[s, step, occupantId, look?]] }  coarse station progress for everyone (step 10 = solved);
+//       look: a fuse box's lit-lamp mask, or a solved decanting rack's colour per vial (-1 empty)
 //   { t: 'puz', s, type, tier, step, view, open?, ack?, err?, closed? }  your station's puzzle (occupant only)
 //   { t: 'lib', u: [[b, ...state]], fx?: [[b, 'gold' | 'field' | 'none', playerId]] }   books that moved
 //       state: [0, x, y, z, ry] lying / [1, playerId, k] carried / [2, case, slot] shelved

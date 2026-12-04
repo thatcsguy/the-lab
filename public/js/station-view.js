@@ -18,10 +18,11 @@
 import * as THREE from 'three';
 import { PUZZLE_3D } from './puzzles/index.js';
 import { LAYOUT } from '/shared/lab-layout.js';
-import { makeLever, disposeTree } from './puzzles/kit3d.js';
+import { makeLever, disposeTree, ease, clamp01 } from './puzzles/kit3d.js';
 
 const FOV = 40;
 const FLOURISH_MS = 900;
+const SETTLE_MS = 600; // a dirty station stands a few degrees askew: it squares up during the flourish
 
 export class StationView {
   constructor({ scene, camera, canvas, stations, send, onClose }) {
@@ -109,7 +110,9 @@ export class StationView {
     this.station = station;
     this.view = msg.view;
     const group = new THREE.Group();
-    group.applyMatrix4(this.stations.matrixOf(station.idx));
+    // The camera keeps the framing it opened with, whatever the station does.
+    this.anchor = this.stations.matrixOf(station.idx).clone();
+    group.applyMatrix4(this.anchor);
     this.group = group;
     this.stations.setActive(station.idx);
     const zone = LAYOUT.jobs.find((z) => z.id === station.job);
@@ -163,13 +166,27 @@ export class StationView {
       s.phase = 'flourish';
       s.t0 = now;
       this.mod.flourish();
-    } else if (s?.phase === 'flourish' && now - s.t0 > FLOURISH_MS) {
-      this.finishSolve();
+    } else if (s?.phase === 'flourish') {
+      this.settle(ease.inOutCubic(clamp01((now - s.t0) / SETTLE_MS)));
+      if (now - s.t0 > FLOURISH_MS) this.finishSolve();
     }
+  }
+
+  // Move the live station from where it stood while dirty (k = 0) to where
+  // the clean station stands (k = 1), so it hands over without a jump.
+  settle(k) {
+    if (!this.group || !this.anchor) return;
+    const a = (this.settleFrom ??= { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() });
+    const b = (this.settleTo ??= { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() });
+    this.anchor.decompose(a.p, a.q, a.s);
+    this.stations.straightOf(this.station.idx).decompose(b.p, b.q, b.s);
+    this.group.position.lerpVectors(a.p, b.p, k);
+    this.group.quaternion.slerpQuaternions(a.q, b.q, k);
   }
 
   finishSolve() {
     const idx = this.station.idx;
+    this.settle(1);
     this.lastPose = this.pose();
     // A module that can leave its solved object standing (the patch panel)
     // hands the Group over to the station renderer instead of disposing it.
@@ -196,9 +213,8 @@ export class StationView {
     const d = Math.max(f.w / 2 / (t * aspect), f.h / 2 / t) * 1.08;
     const target = new THREE.Vector3(...f.target);
     const pos = target.clone().add(new THREE.Vector3(0, Math.sin(f.elev), Math.cos(f.elev)).multiplyScalar(d));
-    this.group.updateMatrixWorld();
-    pos.applyMatrix4(this.group.matrixWorld);
-    target.applyMatrix4(this.group.matrixWorld);
+    pos.applyMatrix4(this.anchor);
+    target.applyMatrix4(this.anchor);
     return (this.lastPose = { pos, look: target, fov: FOV });
   }
 

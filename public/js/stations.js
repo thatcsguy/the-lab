@@ -8,6 +8,7 @@ import { rng } from '/shared/rng.js';
 import { PROP_BUILDERS, BEACON, propKey } from './props.js';
 import { toonVC, outlineMaterial } from './geom.js';
 import { disposeTree } from './puzzles/kit3d.js';
+import { buildDecantRacks } from './decant-racks.js';
 
 const MESS_HIDE_AT = [3, 6, 10]; // mess layer k disappears once step >= this
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -132,7 +133,7 @@ function keycapSprite() {
 
 // Which instanced layers are swapped out for the live station you work at.
 const LIVE_HIDES = {
-  decanting: { base: true, mess: [true, true, true], clean: true, glow: true },
+  decanting: { base: true, mess: [true, true, true], clean: true, glow: true, vials: true },
   patchpanel: { base: true, mess: [false, true, true], clean: true, glow: true },
   shards: { base: false, mess: [false, true, true], clean: true, glow: false },
   fusebox: { base: true, mess: [false, true, true], clean: true, glow: true },
@@ -147,7 +148,8 @@ export function buildStations(scene) {
     byType.get(key).stations.push(s);
   }
 
-  const outline = outlineMaterial(0.012);
+  const outlines = new Map(); // ink width -> material
+  const outlineOf = (w) => outlines.get(w) ?? outlines.set(w, outlineMaterial(w)).get(w);
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
   const slot = new Map(); // station idx -> { type, i }
   const straight = []; // idx -> Matrix4 when clean
@@ -161,9 +163,11 @@ export function buildStations(scene) {
   for (const [type, T] of byType) {
     const props = PROP_BUILDERS[type]();
     const n = T.stations.length;
+    const outline = outlineOf(props.ink ?? 0.012);
     const mk = (geo, mat = toonVC, withOutline = true) => {
       const mesh = new THREE.InstancedMesh(geo, mat, n);
       mesh.frustumCulled = false;
+      if (!geo.attributes.position) return mesh; // an empty layer: nothing to draw
       scene.add(mesh);
       if (withOutline) {
         const ol = new THREE.InstancedMesh(geo, outline, n);
@@ -174,7 +178,8 @@ export function buildStations(scene) {
       return mesh;
     };
     T.base = mk(props.base);
-    T.mess = props.mess.map((g, k) => mk(g, toonVC, k !== 0));
+    // Mess A lies flat (no outline); a layer may be unlit (the racks' liquids).
+    T.mess = props.mess.map((g, k) => (props.messUnlit?.[k] ? mk(g, glowMat, false) : mk(g, toonVC, k !== 0)));
     T.clean = mk(props.clean);
     T.glow = props.glow ? mk(props.glow, glowMat, false) : null;
     T.stations.forEach((s, i) => {
@@ -310,6 +315,10 @@ export function buildStations(scene) {
     }
   }
 
+  // The racks' vials, and the solved racks' liquid as the server describes it.
+  const racks = buildDecantRacks(scene);
+  const looks = new Array(STATIONS.length).fill(null);
+
   // ---- State -----------------------------------------------------------------
   let active = -1; // the one station replaced by a live Group
   // Solved live boards left standing in place of the clean layer, so the
@@ -351,6 +360,7 @@ export function buildStations(scene) {
     T.glow?.setMatrixAt(sl.i, live?.glow ? ZERO : m);
     T.mess.forEach((ms, k) => ms.setMatrixAt(sl.i, step >= MESS_HIDE_AT[k] || live?.mess[k] ? ZERO : m));
     T.clean.setMatrixAt(sl.i, solved && !live?.clean ? m : ZERO);
+    if (STATIONS[idx].type === 'decanting') racks.set(idx, live?.vials ? null : m, solved ? looks[idx] : null);
     // Grime shrinks as the work progresses rather than popping off.
     const g = 1 - step / 10;
     grime.setMatrixAt(idx, g <= 0 ? ZERO : m4.copy(grimeAt[idx]).multiply(scaleM.makeScale(g, 1, g)));
@@ -396,6 +406,7 @@ export function buildStations(scene) {
   function flush() {
     for (const T of dirty) for (const ms of [T.base, ...T.mess, T.clean, T.glow].filter(Boolean)) ms.instanceMatrix.needsUpdate = true;
     dirty.clear();
+    racks.flush();
     for (const m of [lamps, pips, halos, rings, shine]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
     for (const m of [halos, rings, lamps, poles, pips, grime, shine]) m.instanceMatrix.needsUpdate = true;
     glowGeo.attributes.color.needsUpdate = true;
@@ -454,6 +465,17 @@ export function buildStations(scene) {
     },
     matrixOf(idx) {
       return steps[idx] >= 10 ? straight[idx] : crooked[idx];
+    },
+    // Where the station stands once it is clean.
+    straightOf(idx) {
+      return straight[idx];
+    },
+    // A station's public look (a solved decanting rack's colour per vial).
+    setLook(idx, look) {
+      if (STATIONS[idx]?.type !== 'decanting') return;
+      looks[idx] = Array.isArray(look) ? look : null;
+      setStation(idx, steps[idx], occ[idx], occColor[idx]);
+      flush();
     },
     // The F keycap over a usable station or button (null hides it).
     setCue(pos) {

@@ -5,8 +5,10 @@
 //   clean   appears when the station is solved
 //   glow    optional unlit layer (light-table tops)
 // Props face local +z (towards the player) and sit on the floor at y = 0.
+import * as THREE from 'three';
 import { Kit } from './geom.js';
 import { PALETTE } from '/shared/puzzles/palette.js';
+import { TIERS as DECANT_TIERS } from '/shared/puzzles/decanting.js';
 import { rng } from '/shared/rng.js';
 import { FUSE } from '/shared/layout/templates.js';
 
@@ -27,42 +29,118 @@ export const BEACON = {
   fuseboxBig: { x: 0.54, z: 0.0, y0: FUSE.big.y0 + FUSE.big.h - 0.16, top: FUSE.big.y0 + FUSE.big.h + 0.02 },
 };
 
-// Which prop set a station uses: fuse boxes come in one prop per grid size,
-// and the chaotic ones are bigger, heavier panels.
+// Which prop set a station uses: decanting racks and fuse boxes come in one
+// prop per size, and the chaotic boxes are bigger, heavier panels.
 export const propKey = (s) => {
+  if (s.type === 'decanting') return `decanting${decantCount(s.tier)}`;
   if (s.type !== 'fusebox') return s.type;
   return s.tier === 'chaotic' ? 'fuseboxBig' : `fusebox${FUSE_N[s.tier] ?? 4}`;
 };
 
-function decanting() {
-  const y0 = 0.95; // island top
-  const r = rng(11);
-  const tubesX = [-0.4, -0.24, -0.08, 0.08, 0.24, 0.4];
+// ---- Decanting racks ---------------------------------------------------------
+// One rack, two renderers: the live station (puzzles/decanting.js) and the
+// instanced prop below build it from the same parts at the same size, so the
+// rack you leave standing is the rack you played on. Station-local metres; a
+// vial's origin is the centre of its rim.
+export const DECANT = (() => {
+  const D = { PITCH: 0.13, BOARD_Y: 1.0, R_GLASS: 0.045, R_LIQ: 0.038, TUBE: 0.3, LAYER_H: 0.07, CAP: 4 };
+  D.RIM_Y = D.BOARD_Y + D.TUBE + D.R_GLASS;
+  return D;
+})();
+// Vials in a rack of this tier (easy 6, medium and hidden 8, hard 10).
+export const decantCount = (tier) => {
+  const t = DECANT_TIERS[tier] ?? DECANT_TIERS.easy;
+  return t.colours + t.empty;
+};
+export const decantWidth = (n) => (n - 1) * DECANT.PITCH + 0.2;
+export const decantSlotX = (n, i) => (i - (n - 1) / 2) * DECANT.PITCH;
+// Where the restart lever stands (the live one, and its stand-in on the prop).
+export const decantLeverAt = (n) => [decantWidth(n) / 2 + 0.085, 0.95, 0.06];
+// Top layer's rim, lower ones' dividers, relative to the liquid colour.
+export const DECANT_SHADE = { top: 1.18, divider: 0.72 };
 
-  const base = new Kit()
-    .box(1.06, 0.05, 0.3, WOOD, { y: y0 })
-    .box(0.05, 0.36, 0.3, WOOD_DARK, { x: -0.53, y: y0 })
-    .box(0.05, 0.36, 0.3, WOOD_DARK, { x: 0.53, y: y0 })
-    .box(1.1, 0.04, 0.3, WOOD, { y: y0 + 0.3 });
-  // Glass tubes (the part above the liquid) and corks.
-  for (const x of tubesX) {
-    base.cyl(0.058, 0.058, 0.12, GLASS, { x, y: y0 + 0.33 }, 10);
-    base.cyl(0.05, 0.045, 0.05, '#c79a64', { x, y: y0 + 0.45 }, 8);
-  }
+export function decantRackKit(n) {
+  const w = decantWidth(n);
+  const B = DECANT.BOARD_Y;
+  return new Kit()
+    .box(w, 0.05, 0.22, WOOD, { y: B - 0.05 })
+    // A dark splash-back taller than any carried vial: the pour is always
+    // seen against a calm surface, never against the room.
+    .box(w, 0.62, 0.03, '#2a3338', { y: B, z: -0.08 })
+    // A rail across it, which is what keeps round-bottomed tubes upright.
+    .box(w, 0.02, 0.02, WOOD, { y: B + 0.29, z: -0.055 })
+    .box(0.035, 0.36, 0.22, WOOD_DARK, { x: -w / 2, y: B - 0.05 })
+    .box(0.035, 0.36, 0.22, WOOD_DARK, { x: w / 2, y: B - 0.05 })
+    .box(w, 0.018, 0.016, WOOD, { y: B, z: 0.075 });
+}
 
-  // Mixed liquids (mess C, gone when solved) vs. sorted liquids (clean).
-  const mixed = new Kit({ grade: false });
-  const sorted = new Kit({ grade: false });
-  tubesX.forEach((x, i) => {
-    for (let k = 0; k < 4; k++) {
-      mixed.cyl(0.056, 0.056, 0.07, C[(i * 3 + k * 5 + (k % 2)) % 8], { x, y: y0 + 0.05 + k * 0.07 }, 10);
-      sorted.cyl(0.056, 0.056, 0.07, C[i], { x, y: y0 + 0.05 + k * 0.07 }, 10);
-    }
-    mixed.sphere(0.056, C[(i * 3) % 8], { x, y: y0 + 0.05, sy: 0.5 }, 10, 6);
-    sorted.sphere(0.056, C[i], { x, y: y0 + 0.05, sy: 0.5 }, 10, 6);
+// The shared vial parts, in vial space (origin at the rim's centre).
+export function decantVialGeos() {
+  const { R_GLASS, R_LIQ, TUBE, LAYER_H } = DECANT;
+  return {
+    tube: new THREE.CylinderGeometry(R_GLASS, R_GLASS, TUBE, 18, 1, true).translate(0, -TUBE / 2, 0),
+    bowl: new THREE.SphereGeometry(R_GLASS, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(0, -TUBE, 0),
+    rim: new THREE.TorusGeometry(R_GLASS + 0.002, 0.006, 6, 20).rotateX(Math.PI / 2),
+    // a highlight strip down the front of the glass
+    shine: new THREE.PlaneGeometry(0.008, TUBE * 0.8).translate(R_GLASS * 0.55, -TUBE * 0.5, R_GLASS * 0.8),
+    layer: new THREE.CylinderGeometry(R_LIQ, R_LIQ, LAYER_H, 16).translate(0, LAYER_H / 2, 0),
+    disc: new THREE.CylinderGeometry(R_LIQ + 0.0006, R_LIQ + 0.0006, 0.003, 16),
+    cap: new THREE.SphereGeometry(R_LIQ, 16, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+    cork: new THREE.CylinderGeometry(0.047, 0.037, 0.045, 12).translate(0, 0.005, 0),
+  };
+}
+
+// A vial's liquid as the live rack draws it at rest: layers with a darker
+// divider on each and a brighter rim on the top one, over a rounded end.
+// `cols` are THREE.Colors bottom first; `x` is the vial's slot.
+export function decantLiquid(kit, geos, cols, x = 0, y = DECANT.RIM_Y) {
+  const { TUBE, LAYER_H } = DECANT;
+  const c = new THREE.Color();
+  cols.forEach((col, k) => {
+    const y0 = y - TUBE + k * LAYER_H;
+    kit.add(geos.layer.clone(), col, { x, y: y0 });
+    kit.add(geos.disc.clone(), c.copy(col).multiplyScalar(k === cols.length - 1 ? DECANT_SHADE.top : DECANT_SHADE.divider), { x, y: y0 + LAYER_H });
   });
-  // A tidy label card when solved.
-  sorted.box(0.3, 0.12, 0.01, '#f4efe2', { x: -0.3, y: y0 + 0.08, z: 0.2, rx: -0.4 });
+  if (cols.length) kit.add(geos.cap.clone(), cols[0], { x, y: y - TUBE });
+  return kit;
+}
+
+// The restart lever at rest ('off'), as kit3d.js makeLever() builds it: the
+// plate and knob (inked) here; its bare arm and lamp are drawn by decant-racks.js.
+export const LEVER_UP = -0.45;
+function leverStandIn(k, at) {
+  k.ungraded(() =>
+    k.at({ x: at[0], y: at[1], z: at[2] }, (kk) => {
+      kk.box(0.06, 0.012, 0.1, '#3b4552', { y: 0.006, center: true });
+      kk.at({ y: 0.014, z: 0.02, rx: LEVER_UP }, (p) => p.sphere(0.018, '#e0503a', { y: 0.09 }, 14, 10));
+    }),
+  );
+}
+
+function decanting(n) {
+  const y0 = DECANT.BOARD_Y - 0.05; // the bench top
+  const w = decantWidth(n);
+  const r = rng(11);
+  const geos = decantVialGeos();
+
+  // The rack itself (its glass, rims and lever arm are per-vial instances in decant-racks.js).
+  const base = decantRackKit(n);
+  leverStandIn(base, decantLeverAt(n));
+
+  // Mess C: the rack still mixed, at the live rack's layer size: every
+  // colour four times, never a finished vial, the last two vials empty.
+  const m = n - 2;
+  const rm = rng(100 + n);
+  const pal = rm.shuffle([0, 1, 2, 3, 4, 5, 6, 7]).slice(0, m);
+  let layers;
+  const fine = (L) => {
+    for (let i = 0; i < m; i++) if (L.slice(i * 4, i * 4 + 4).every((c) => c === L[i * 4])) return false;
+    return true;
+  };
+  do layers = rm.shuffle(pal.flatMap((c) => [c, c, c, c]));
+  while (!fine(layers));
+  const mixed = new Kit({ grade: false });
+  for (let i = 0; i < m; i++) decantLiquid(mixed, geos, layers.slice(i * 4, i * 4 + 4).map((c) => new THREE.Color(C[c])), decantSlotX(n, i));
 
   // Mess A: puddles on the bench and the floor, drips down the bench front.
   const messA = new Kit()
@@ -73,36 +151,49 @@ function decanting() {
     .box(0.06, 0.5, 0.01, C[0], { x: 0.3, y: y0 - 0.5, z: 0.455 })
     .box(0.05, 0.3, 0.01, C[3], { x: -0.35, y: y0 - 0.3, z: 0.455 });
 
-  // Mess B: a knocked-over flask and a stray beaker with stirring rods.
+  // Mess B: a knocked-over flask, a stray beaker with stirring rods, and a
+  // pile of dirty glassware on the floor.
   const messB = new Kit()
     .cyl(0.05, 0.16, 0.26, GLASS, { x: 0.0, y: y0 + 0.13, z: 0.27, rz: Math.PI / 2, center: true }, 12)
     .cyl(0.045, 0.045, 0.12, GLASS, { x: -0.19, y: y0 + 0.13, z: 0.27, rz: Math.PI / 2, center: true }, 8)
     .disc(0.2, C[4], { x: 0.12, y: y0 + 0.007, z: 0.3, sx: 1.4 })
-    .cyl(0.08, 0.07, 0.16, GLASS, { x: -0.5, y: y0, z: 0.25 }, 12)
+    .cyl(0.08, 0.07, 0.16, GLASS, { x: -w / 2 + 0.05, y: y0, z: 0.25 }, 12)
     .box(0.01, 0.01, 0.3, STEEL, { x: 0.45, y: y0 + 0.005, z: 0.3, ry: 0.6 })
     .box(0.01, 0.01, 0.3, STEEL, { x: 0.4, y: y0 + 0.005, z: 0.32, ry: -0.3 });
-
-  // Mess C also carries a pile of dirty glassware on the floor.
   for (let i = 0; i < 3; i++) {
-    mixed.cyl(0.05, 0.05, 0.2, GLASS, { x: -0.6 + r() * 0.3, y: 0.05, z: 0.7 + r() * 0.2, rz: Math.PI / 2, ry: r() * 3, center: true }, 8);
+    messB.cyl(0.05, 0.05, 0.2, GLASS, { x: -0.6 + r() * 0.3, y: 0.05, z: 0.7 + r() * 0.2, rz: Math.PI / 2, ry: r() * 3, center: true }, 8);
   }
+  for (const g of Object.values(geos)) g.dispose();
 
-  return { base: base.build(), mess: [messA.build(), messB.build(), mixed.build()], clean: sorted.build() };
+  // Solved: nothing extra. The sorted liquid and the corks are the real
+  // rack's, from the server's look (decant-racks.js).
+  return {
+    base: base.build(),
+    mess: [messA.build(), messB.build(), mixed.build()],
+    messUnlit: [false, false, true], // liquids are unlit, as on the live rack
+    clean: new Kit().build(),
+    ink: 0.008, // the live station's outline, so nothing thickens when you step back
+  };
 }
+
+// Every patch cable in the lab is the same braided cotton, so nothing about
+// the colour says which wire is which: state shows as heat (patchpanel.js).
+export const CABLE = '#cdbf9f';
+export const BRASS = '#b8964a';
 
 // The cabinet body without its fixed sockets; also used by the live station.
 export function patchCabinetKit() {
   const H = 1.8;
   return new Kit()
-    .box(0.96, H - 0.08, 0.56, '#4b5b70', { y: 0.08 })
+    .box(0.96, H - 0.08, 0.56, '#34373c', { y: 0.08 }) // cast iron
     .box(0.9, 0.08, 0.5, STEEL_DARK, { y: 0 })
-    .box(0.98, 0.04, 0.58, '#5d6f86', { y: H - 0.04 })
-    // pegboard face
-    .box(0.8, 1.05, 0.02, '#d9c08f', { y: 0.55, z: 0.285 })
+    .box(0.98, 0.04, 0.58, '#45494f', { y: H - 0.04 })
+    // slate board
+    .box(0.8, 1.05, 0.02, '#2b2a2e', { y: 0.55, z: 0.285 })
     .box(0.84, 0.04, 0.03, STEEL_DARK, { y: 0.53, z: 0.29 })
     .box(0.84, 0.04, 0.03, STEEL_DARK, { y: 1.6, z: 0.29 })
     // hazard label and a little status window
-    .box(0.5, 0.08, 0.01, '#ffd23f', { y: 1.66, z: 0.285 })
+    .box(0.5, 0.08, 0.01, HAZARD, { y: 1.66, z: 0.285 })
     .box(0.12, 0.08, 0.012, '#1d2733', { x: 0.3, y: 1.66, z: 0.287 })
     // side vents
     .box(0.01, 0.3, 0.3, STEEL_DARK, { x: 0.485, y: 1.2 })
@@ -111,18 +202,23 @@ export function patchCabinetKit() {
 
 function patchpanel() {
   const base = patchCabinetKit();
-  // Sockets on the pegboard.
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 5; j++) base.cyl(0.022, 0.022, 0.02, '#3a2f24', { x: -0.3 + i * 0.2, y: 0.68 + j * 0.2, z: 0.3, rx: Math.PI / 2, center: true }, 8);
+  // Sockets on the slate, each in a brass ring.
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 5; j++) {
+      const at = { x: -0.3 + i * 0.2, y: 0.68 + j * 0.2, z: 0.3 };
+      base.cyl(0.022, 0.022, 0.02, '#2a211a', { ...at, rx: Math.PI / 2, center: true }, 8);
+      base.torus(0.027, 0.004, BRASS, { ...at, z: 0.302 }, Math.PI * 2, 14);
+    }
+  }
 
-  const wild = [C[0], C[2], C[1], C[3], C[5], C[6]];
   // Mess A: heap of cable on the floor in front.
   const messA = new Kit();
   for (let i = 0; i < 7; i++) {
-    messA.torus(0.22 + i * 0.05, 0.024, wild[i % wild.length], { x: -0.15 + (i % 3) * 0.15, y: 0.03 + i * 0.018, z: 0.75 + (i % 3) * 0.08, rx: Math.PI / 2 + (i - 3) * 0.1, ry: i }, Math.PI * 2, 20);
+    messA.torus(0.22 + i * 0.05, 0.024, CABLE, { x: -0.15 + (i % 3) * 0.15, y: 0.03 + i * 0.018, z: 0.75 + (i % 3) * 0.08, rx: Math.PI / 2 + (i - 3) * 0.1, ry: i }, Math.PI * 2, 20);
   }
   // loose ends snaking off across the floor
-  messA.tube([[0.3, 0.03, 0.8], [0.7, 0.03, 1.0], [0.9, 0.03, 1.5], [0.6, 0.03, 1.9]], 0.022, C[0], {}, 16);
-  messA.tube([[-0.3, 0.03, 0.8], [-0.8, 0.03, 1.1], [-0.7, 0.03, 1.6]], 0.022, C[2], {}, 14);
+  messA.tube([[0.3, 0.03, 0.8], [0.7, 0.03, 1.0], [0.9, 0.03, 1.5], [0.6, 0.03, 1.9]], 0.022, CABLE, {}, 16);
+  messA.tube([[-0.3, 0.03, 0.8], [-0.8, 0.03, 1.1], [-0.7, 0.03, 1.6]], 0.022, CABLE, {}, 14);
   // Mess B: spaghetti across the board.
   const messB = new Kit();
   const r = rng(7);
@@ -133,34 +229,34 @@ function patchpanel() {
     const x1 = -0.32 + r() * 0.64;
     const y1 = 0.7 + r() * 0.8;
     pts.push([x0, y0, 0.31], [(x0 + x1) / 2 + (r() - 0.5) * 0.6, Math.min(y0, y1) - 0.25 - r() * 0.3, 0.36 + r() * 0.08], [x1, y1, 0.31]);
-    messB.tube(pts, 0.016, wild[i % wild.length], {}, 16);
+    messB.tube(pts, 0.016, CABLE, {}, 16);
   }
   // Mess C: cables spilling out of the top and dangling to the floor.
   const messC = new Kit()
-    .tube([[0.3, 1.5, 0.31], [0.45, 1.2, 0.42], [0.42, 0.5, 0.45], [0.55, 0.02, 0.7]], 0.02, C[0], {}, 18)
-    .tube([[-0.25, 1.3, 0.31], [-0.4, 0.9, 0.45], [-0.3, 0.3, 0.5], [-0.55, 0.02, 0.55]], 0.02, C[1], {}, 18)
-    .tube([[0.0, 1.8, 0.1], [0.2, 2.0, 0.3], [0.4, 1.9, 0.5], [0.52, 1.3, 0.4]], 0.02, C[2], {}, 18)
+    .tube([[0.3, 1.5, 0.31], [0.45, 1.2, 0.42], [0.42, 0.5, 0.45], [0.55, 0.02, 0.7]], 0.02, CABLE, {}, 18)
+    .tube([[-0.25, 1.3, 0.31], [-0.4, 0.9, 0.45], [-0.3, 0.3, 0.5], [-0.55, 0.02, 0.55]], 0.02, CABLE, {}, 18)
+    .tube([[0.0, 1.8, 0.1], [0.2, 2.0, 0.3], [0.4, 1.9, 0.5], [0.52, 1.3, 0.4]], 0.02, CABLE, {}, 18)
     // a caution sign leaning on the cabinet
-    .box(0.36, 0.42, 0.02, '#ffd23f', { x: -0.3, y: 0, z: 0.45, rx: -0.25 })
+    .box(0.36, 0.42, 0.02, HAZARD, { x: -0.3, y: 0, z: 0.45, rx: -0.25 })
     .box(0.24, 0.05, 0.022, '#1d2733', { x: -0.3, y: 0.22, z: 0.448, rx: -0.25 });
 
-  // Clean: the same kind of board the player solves. Straight green cables
-  // between sockets, none crossing, with a plug in every socket they touch.
+  // Clean: the same kind of board the player solves. Straight cables between
+  // sockets, none crossing, with a brass plug in every socket they touch.
   const clean = new Kit();
   const sx = (i) => -0.3 + i * 0.2;
   const sy = (j) => 0.68 + j * 0.2;
   const touched = new Set();
   for (const j of [0, 2, 4]) {
-    clean.tube([[sx(0), sy(j), 0.335], [sx(3), sy(j), 0.335]], 0.009, '#5fd35f', {}, 2);
+    clean.tube([[sx(0), sy(j), 0.335], [sx(3), sy(j), 0.335]], 0.009, CABLE, {}, 2);
     for (let i = 0; i < 4; i++) touched.add(`${i},${j}`);
   }
   for (const i of [0, 3]) {
-    clean.tube([[sx(i), sy(0), 0.335], [sx(i), sy(4), 0.335]], 0.009, '#5fd35f', {}, 2);
+    clean.tube([[sx(i), sy(0), 0.335], [sx(i), sy(4), 0.335]], 0.009, CABLE, {}, 2);
     for (let j = 0; j < 5; j++) touched.add(`${i},${j}`);
   }
   for (const key of touched) {
     const [i, j] = key.split(',').map(Number);
-    clean.cyl(0.021, 0.021, 0.035, '#f4efe2', { x: sx(i), y: sy(j), z: 0.3175, rx: Math.PI / 2, center: true }, 10);
+    clean.cyl(0.021, 0.021, 0.035, BRASS, { x: sx(i), y: sy(j), z: 0.3175, rx: Math.PI / 2, center: true }, 10);
   }
   clean.box(0.12, 0.08, 0.013, '#5fd35f', { x: 0.3, y: 1.66, z: 0.288 });
 
@@ -519,7 +615,9 @@ function fuseProp(big, n) {
 }
 
 export const PROP_BUILDERS = {
-  decanting,
+  decanting6: () => decanting(6),
+  decanting8: () => decanting(8),
+  decanting10: () => decanting(10),
   patchpanel,
   shards,
   fusebox3: () => fuseProp(false, 3),

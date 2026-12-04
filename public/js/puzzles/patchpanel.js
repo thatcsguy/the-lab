@@ -1,6 +1,8 @@
 // Patch Panel, in the world. Plugs sit in sockets on the cabinet's pegboard,
 // joined by thin cables. Click a plug to pull it out, click another to swap
-// them. Crossing cables burn red and spark; the board is clean when none cross.
+// them. Every cable is the same plain cotton; one that crosses another runs
+// hot (orange, hotter still with two or more) and sparks at the crossing. The
+// board is clean when none cross.
 // Swaps show at once and are confirmed by the server.
 //
 // Cables hang with a slight sag, all with the same curvature, so the drawn
@@ -11,7 +13,7 @@
 // which is on top.
 import * as THREE from 'three';
 import { segmentsCross } from '/shared/puzzles/patchpanel.js';
-import { patchCabinetKit } from '../props.js';
+import { patchCabinetKit, CABLE, BRASS } from '../props.js';
 import { ease, solid, inked, toon } from './kit3d.js';
 
 const SCALE = 1 / 900; // metres per board unit
@@ -20,9 +22,10 @@ const PLUG_LEN = 0.035;
 const PULL = 0.05;
 const HIT_R = 40; // board units (~4.5 cm)
 const PLUG_R = 0.018;
-const OK = new THREE.Color('#d8d2c0');
-const WARM = new THREE.Color('#ffb02e'); // exactly one crossing
-const BAD = new THREE.Color('#ff4d5e'); // two or more
+// Heat, one hue: cold cotton, then running hot, then glowing.
+const OK = new THREE.Color(CABLE);
+const WARM = new THREE.Color('#c8642a'); // exactly one crossing
+const BAD = new THREE.Color('#ff8a3a'); // two or more
 const WHITE = new THREE.Color('#ffffff');
 const CABLE_R = 0.0035; // half the old thickness
 const INK_W = 0.0016;
@@ -31,7 +34,8 @@ const SAG_K0 = SAG_MAX / 330 ** 2; // drop = k * (x - x0) * (x1 - x), board unit
 const LIFT = 0.011; // metres the upper cable rises at a crossing
 const DIP = 0.003; // and the lower one settles
 const LIFT_W = 26; // board units, half-width of the lift bump
-const GOOD = new THREE.Color('#5fd35f');
+const RING = '#a8843a'; // brass socket rings
+const HOVER = '#ffd23f';
 
 let cabinetGeo = null;
 
@@ -170,7 +174,7 @@ export default {
     let anims = []; // per-plug flights: { p, from, sign, t0, dur }
     let heat = heatOf(view.holes, view.edges, at); // what the board shows (updated when plugs land)
     let wave = null; // solved flourish start time
-    let done = false; // the green wave has finished
+    let done = false; // the solved wave has finished
     let clock = 0; // ms, advanced by tick (so dev slow motion works)
     const sparkBorn = new Map(); // "i,j" -> clock when that crossing appeared
     const toLocal = (b, z = FACE_Z) => new THREE.Vector3((b.x - 360) * SCALE, 1.2 + (230 - b.y) * SCALE, z);
@@ -188,20 +192,20 @@ export default {
     const rings = view.holes.map((h) => {
       const s = new THREE.Mesh(socketGeo, socketMat);
       s.position.copy(toLocal(h, FACE_Z - 0.002));
-      const mat = toon('#8d99a6');
+      const mat = toon(RING);
       const r = new THREE.Mesh(ringGeo, mat);
       r.position.copy(toLocal(h, FACE_Z + 0.002));
       group.add(s, r);
       return mat;
     });
 
-    // Plugs: a cream body with a dark terminal post the cables clip onto.
+    // Plugs: a brass body with a dark terminal post the cables clip onto.
     const bodyGeo = new THREE.CylinderGeometry(PLUG_R, PLUG_R, PLUG_LEN, 16).rotateX(Math.PI / 2).translate(0, 0, PLUG_LEN / 2);
     const postGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.024, 12).rotateX(Math.PI / 2);
     const postMat = toon('#16211d');
     const plugs = at.map(() => {
       const g = new THREE.Group();
-      const mat = toon('#f4efe2');
+      const mat = toon(BRASS);
       const body = inked(new THREE.Mesh(bodyGeo, mat));
       const post = new THREE.Mesh(postGeo, postMat);
       post.position.z = PLUG_LEN + 0.011;
@@ -371,14 +375,14 @@ export default {
         P.outTo = i === sel ? PULL : i === hover && !view.solved ? 0.008 : 0;
         const L = toLocal(P.pos);
         P.g.position.set(L.x, L.y, FACE_Z + P.out + P.bulge);
-        P.mat.color.set(i === sel ? '#ffd23f' : '#f4efe2');
-        // The green wave pushes each plug in as it passes.
+        P.mat.color.set(i === sel ? '#ffe08a' : BRASS);
+        // The solved wave pushes each plug in as it passes.
         if (wave != null && !P.pushed && clock - wave > (P.pos.x / 720) * 400) {
           P.pushed = true;
           P.out = -0.004;
         }
       });
-      rings.forEach((m, h) => m.color.set(hover >= 0 && at[hover] === h && !anims.length ? '#ffd23f' : '#8d99a6'));
+      rings.forEach((m, h) => m.color.set(hover >= 0 && at[hover] === h && !anims.length ? HOVER : RING));
       const kc = 1 - Math.exp(-dt * 12);
       // While plugs fly, the cables lie flat; once they land the sag settles
       // to what's safe for the new board and the crossings lift.
@@ -404,9 +408,13 @@ export default {
         }
         const mine = !focus.size || focus.has(a) || focus.has(b);
         const n = heat.count[i];
-        let col = n === 0 ? OK : n === 1 ? WARM : BAD;
-        if (wave != null && (done || clock - wave > (((plugs[a].pos.x + plugs[b].pos.x) / 2 / 720) * 400))) col = GOOD;
-        C.mat.color.copy(col);
+        // Solved: a flash runs across the board and every cable is left cold.
+        const waved = wave != null && (done || clock - wave > ((plugs[a].pos.x + plugs[b].pos.x) / 2 / 720) * 400);
+        if (waved && !C.waved) {
+          C.waved = true;
+          C.flash = 0.8;
+        }
+        C.mat.color.copy(waved || n === 0 ? OK : n === 1 ? WARM : BAD);
         if (C.flash > 0) {
           C.mat.color.lerp(WHITE, C.flash);
           C.flash = Math.max(0, C.flash - dt / 0.18);
@@ -499,7 +507,7 @@ export default {
       settle() {
         sparkGroup.visible = false;
         cables.forEach((C) => {
-          C.mat.color.copy(GOOD);
+          C.mat.color.copy(OK);
           C.mat.opacity = C.inkMat.opacity = 1;
         });
         plugs.forEach((P) => P.g.position.setZ(FACE_Z));
