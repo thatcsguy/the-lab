@@ -83,7 +83,8 @@ test('the kinds are mixed all over the lab, not in wings', () => {
     }
   }
   // No big single-kind blob: link clusters of a kind closer than 6.5 m; no group above 18 stations.
-  const cl = BUILT.clusters;
+  // (Wall-mounted fuse boxes are spread along the walls on their own: see the fuse box test.)
+  const cl = BUILT.clusters.map((c, i) => (c.wall ? { ...c, job: `wall-${i}` } : c));
   const size = new Map();
   for (const s of STATIONS) size.set(s.cluster, (size.get(s.cluster) ?? 0) + 1);
   const seen = new Set();
@@ -106,8 +107,9 @@ test('the kinds are mixed all over the lab, not in wings', () => {
     assert.ok(total <= 18, `a ${cl[a].job} group of ${total} stations`);
   }
   // Plenty of crooked furniture.
-  const off = cl.filter((c) => Math.abs(Math.sin(2 * c.ry)) > 0.05).length;
-  assert.ok(off / cl.length > 0.3, `only ${off} of ${cl.length} clusters are off-axis`);
+  const floor = cl.filter((c) => !c.wall);
+  const off = floor.filter((c) => Math.abs(Math.sin(2 * c.ry)) > 0.05).length;
+  assert.ok(off / floor.length > 0.3, `only ${off} of ${floor.length} clusters are off-axis`);
 });
 
 test('spawn is free and the layout is deterministic', async () => {
@@ -124,4 +126,35 @@ test('flood fill sanity: a walled-off cell is unreachable', () => {
   const r = flood(grid, blocked, 10, 10);
   assert.equal(r[grid.idx(0, 0)], 0);
   assert.equal(r[grid.idx(10, 10)], 1);
+});
+
+test('fuse boxes hang on walls all around the lab, each chaotic one in sight of what it powers', () => {
+  const job = LAYOUT.jobs.find((j) => j.mount === 'wall');
+  const boxes = STATIONS.filter((s) => s.job === job.id);
+  assert.equal(boxes.length, job.count);
+  const walls = BUILT.furniture.filter((f) => f.type === 'wall');
+  for (const s of boxes) {
+    // The back of the box is against a wall: an outer wall or a wall segment.
+    const bx = s.x - Math.sin(s.ry) * (s.depth / 2 + 0.2);
+    const bz = s.z - Math.cos(s.ry) * (s.depth / 2 + 0.2);
+    const onOuter = bx <= ROOM.minX + 0.01 || bx >= ROOM.maxX - 0.01 || bz <= ROOM.minZ + 0.01 || bz >= ROOM.maxZ - 0.01;
+    const onWall = walls.some((f) => Math.abs(bx - f.x) <= f.w / 2 + 0.05 && Math.abs(bz - f.z) <= f.d / 2 + 0.05);
+    assert.ok(onOuter || onWall, `${s.id} is not on a wall`);
+    assert.equal(s.mount, 'wall');
+  }
+  // Spread out: no two closer than the spacing, and boxes in every quarter of the room.
+  const F = LAYOUT.fuseBoxes;
+  for (const a of boxes) for (const b of boxes) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= F.spacing - 1e-6, `${a.id} and ${b.id} are too close`);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    assert.ok(boxes.filter((s) => Math.sign(s.x) === sx && Math.sign(s.z) === sz).length >= 5, `quarter ${sx},${sz} has too few fuse boxes`);
+  }
+  const chaotic = boxes.filter((s) => s.tier === 'chaotic');
+  assert.deepEqual(chaotic.map((s) => s.powers).sort(), F.chaotic.map((c) => c.powers).sort());
+  for (const s of chaotic) {
+    const P = LAYOUT.landmarks[s.powers];
+    const d = Math.hypot(P.x - s.x, P.z - s.z);
+    assert.ok(d < 12, `${s.id} is ${d.toFixed(1)} m from the ${s.powers}`);
+    // Facing it.
+    assert.ok((P.x - s.x) * Math.sin(s.ry) + (P.z - s.z) * Math.cos(s.ry) > 0, `${s.id} turns its back on the ${s.powers}`);
+  }
 });

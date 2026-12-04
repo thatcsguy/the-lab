@@ -139,7 +139,8 @@ export function makeLever() {
     hits(ray) {
       if (lever.state === 'off') return false;
       knob.getWorldPosition(knobWorld);
-      return ray.distanceSqToPoint(knobWorld) < 0.03 * 0.03;
+      const r = 0.03 * root.scale.x;
+      return ray.distanceSqToPoint(knobWorld) < r * r;
     },
     set(state) {
       lever.state = state;

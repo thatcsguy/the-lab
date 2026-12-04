@@ -146,10 +146,10 @@ async function walkTo(c, start, target) {
   return { x, z };
 }
 
-test('stations: welcome lists 300, claim near/far, busy, moves, release on disconnect', async () => {
+test('stations: welcome lists every station, claim near/far, busy, moves, release on disconnect', async () => {
   const a = await client('Ada');
   const wa = await a.wait((m) => m.t === 'welcome');
-  assert.equal(wa.stations.steps.length, 300);
+  assert.equal(wa.stations.steps.length, STATIONS.length);
 
   const st = STATIONS.find((s) => s.type === 'patchpanel' && s.tier === 'easy');
   // Too far away.

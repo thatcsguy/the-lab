@@ -51,11 +51,19 @@ export class StationManager {
     return e;
   }
 
+  // A puzzle may export look(state): a small number that says how the station
+  // looks to everyone (the fuse boxes' lit lamps, as a bit mask).
+  lookOf(idx) {
+    const puz = PUZZLES[this.entries[idx].def.type];
+    return puz.look ? puz.look(this.get(idx).state) : undefined;
+  }
+
   summary() {
     return {
       hash: BUILT.hash,
       steps: this.entries.map((e) => e.step),
       occ: this.entries.flatMap((e, i) => (e.occ ? [[i, e.occ]] : [])),
+      looks: this.entries.flatMap((e, i) => (PUZZLES[e.def.type].look ? [[i, this.lookOf(i)]] : [])),
     };
   }
 
@@ -142,10 +150,13 @@ export class StationManager {
     this.dirty.add(idx);
   }
 
-  // Sent on the snapshot tick: [[idx, step, occupantId], ...] for changed stations.
+  // Sent on the snapshot tick: [[idx, step, occupantId, look?], ...] for changed stations.
   flush() {
     if (!this.dirty.size) return;
-    const u = [...this.dirty].map((i) => [i, this.entries[i].step, this.entries[i].occ]);
+    const u = [...this.dirty].map((i) => {
+      const look = this.lookOf(i);
+      return look === undefined ? [i, this.entries[i].step, this.entries[i].occ] : [i, this.entries[i].step, this.entries[i].occ, look];
+    });
     this.dirty.clear();
     this.broadcast({ t: 'st', u });
   }
@@ -163,10 +174,11 @@ export class StationManager {
     this.scheduleSave();
   }
 
-  // Fully solve `n` random stations and advance `partial` others part-way.
-  devSolve(n = 0, partial = 0, seed = 1) {
+  // Fully solve `n` random stations and advance `partial` others part-way
+  // (only stations that pass `only(def)`, if given).
+  devSolve(n = 0, partial = 0, seed = 1, only = null) {
     const r = rng(seed);
-    const order = r.shuffle(this.entries.map((_, i) => i)).filter((i) => !this.entries[i].occ);
+    const order = r.shuffle(this.entries.map((_, i) => i)).filter((i) => !this.entries[i].occ && (!only || only(this.entries[i].def)));
     order.slice(0, n + partial).forEach((idx, k) => {
       const e = this.get(idx);
       const puz = PUZZLES[e.def.type];

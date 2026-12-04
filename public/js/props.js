@@ -8,6 +8,7 @@
 import { Kit } from './geom.js';
 import { PALETTE } from '/shared/puzzles/palette.js';
 import { rng } from '/shared/rng.js';
+import { FUSE } from '/shared/layout/templates.js';
 
 const C = PALETTE.map((p) => p.hex);
 const GLASS = '#d8f3ff';
@@ -21,6 +22,16 @@ export const BEACON = {
   decanting: { x: 0.62, z: -0.3, y0: 0.95, top: 2.1 },
   patchpanel: { x: 0.32, z: -0.1, y0: 1.8, top: 2.15 },
   shards: { x: 0.6, z: -0.36, y0: 0.9, top: 1.65 },
+  // fuse boxes: on the right shoulder of the cabinet, clear of the caged lamp above it
+  fusebox: { x: 0.36, z: 0.0, y0: FUSE.normal.y0 + FUSE.normal.h - 0.12, top: FUSE.normal.y0 + FUSE.normal.h + 0.02 },
+  fuseboxBig: { x: 0.54, z: 0.0, y0: FUSE.big.y0 + FUSE.big.h - 0.16, top: FUSE.big.y0 + FUSE.big.h + 0.02 },
+};
+
+// Which prop set a station uses: fuse boxes come in one prop per grid size,
+// and the chaotic ones are bigger, heavier panels.
+export const propKey = (s) => {
+  if (s.type !== 'fusebox') return s.type;
+  return s.tier === 'chaotic' ? 'fuseboxBig' : `fusebox${FUSE_N[s.tier] ?? 4}`;
 };
 
 function decanting() {
@@ -209,4 +220,307 @@ function shards() {
   return { base: base.build(), mess: [messA.build(), messB.build(), messC.build()], clean: clean.build(), glow: glow.build() };
 }
 
-export const PROP_BUILDERS = { decanting, patchpanel, shards };
+
+// ---- Fuse boxes (wall-mounted) ---------------------------------------------------
+// Local frame: the box's centre is at x = z = 0, its front faces +z, its back
+// is at z = -d/2 and the wall is FUSE.standoff further back. y is from the floor.
+const FUSE_BODY = '#b8743c'; // rust-orange sheet steel: easy to spot on a grey-green wall
+const FUSE_BODY_BIG = '#4f5b64';
+const HAZARD = '#ffc61a';
+const INK = '#1b1f22';
+
+// Board colours shared by the stand-in prop and the live panel.
+export const FUSE_COL = {
+  board: '#1e2824',
+  module: '#46534e', // each cell's raised backing plate: one lamp, one switch
+  plate: '#6c7883',
+  lever: '#ece6d4', // light handle so up / down reads on the dark board
+  tip: '#e2412f',
+  smoke: '#2b2826', // an off lamp is smoked glass, not a red light
+  lit: '#ffc56b',
+  flagOff: '#14191b',
+  flagOn: '#3ee0ff', // the window a raised lever uncovers
+  copper: '#b86a2e',
+};
+
+// The door is folded right back, a little toward you.
+const DOOR_RY = -2.98;
+
+// Grid size per tier.
+export const FUSE_N = { small: 3, medium: 4, large: 5, chaotic: 4 };
+
+export function fuseDimsOf(big) {
+  const D = big ? FUSE.big : FUSE.normal;
+  const wallZ = -D.d / 2 - FUSE.standoff;
+  const boardZ = -D.d / 2 + 0.02 + 0.012; // front face of the inner board
+  const lampY = big ? FUSE.lampY.big : FUSE.lampY.normal;
+  // The door is a narrow leaf (a cartoon cabinet: nobody checks it would
+  // close), so folded back it fits in the eye view beside the board.
+  const doorW = big ? 0.52 : 0.36;
+  return { ...D, wallZ, boardZ, lampY, doorW, bulb: [0, lampY, wallZ + 0.17] };
+}
+
+// Grid geometry for an n x n panel. Every cell is a module: a raised plate
+// with its lamp at the top and its switch below, and a gutter round it, so a
+// switch obviously belongs to the lamp on its own plate.
+export function fuseGrid(big, n) {
+  const D = fuseDimsOf(big);
+  const pitch = big ? 0.17 : { 3: 0.15, 4: 0.118, 5: 0.096 }[n] ?? 0.1;
+  const py = pitch * (big ? 1.3 : 1.36);
+  const cy0 = D.y0 + (big ? 0.5 : 0.36);
+  const x0 = -((n - 1) * pitch) / 2;
+  const y0 = cy0 + ((n - 1) * py) / 2; // row 0 is the top row
+  const cell = (i) => ({ x: x0 + (i % n) * pitch, y: y0 - Math.floor(i / n) * py });
+  const p = pitch;
+  return {
+    n,
+    pitch,
+    py,
+    cy0,
+    boardZ: D.boardZ,
+    cell,
+    module: { w: p * 0.84, h: py - p * 0.12 },
+    lamp: (i) => ({ x: cell(i).x, y: cell(i).y + p * 0.33 }),
+    sw: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.22 }),
+    plate: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.24, w: p * 0.4, h: p * 0.6 }),
+    flag: (i) => ({ x: cell(i).x, y: cell(i).y - p * 0.42, w: p * 0.36, h: p * 0.22 }), // the window a raised lever uncovers
+    // Which cell a board point is in (or -1).
+    at(x, y) {
+      const c = Math.round((x - x0) / pitch);
+      const r = Math.round((y0 - y) / py);
+      if (c < 0 || r < 0 || c >= n || r >= n) return -1;
+      if (Math.abs(x - (x0 + c * pitch)) > pitch * 0.5 || Math.abs(y - (y0 - r * py)) > py * 0.5) return -1;
+      return r * n + c;
+    },
+    // Is a board point on the lamp half of cell i (rather than its switch)?
+    onLamp: (i, y) => y > cell(i).y + p * 0.07,
+  };
+}
+
+// The rule, as a pictogram (no words): a switch with a red ring and the lamps
+// it lights, joined by copper traces. Normal boxes: a plus of five. Chaotic
+// boxes: the same switch reaching odd, far-off lamps. Drawn facing +z (or -z
+// with face = -1) in a square of side `size` centred at (cx, cy).
+function rulePicto(k, cx, cy, z, size, chaotic, face = 1) {
+  const g = chaotic ? 4 : 3;
+  const step = size / g;
+  const r = step * 0.24;
+  const at = (c, rr) => ({ x: cx + (c - (g - 1) / 2) * step, y: cy + ((g - 1) / 2 - rr) * step });
+  const me = chaotic ? [1, 1] : [1, 1];
+  const hits = chaotic
+    ? [
+        [1, 1],
+        [3, 2],
+        [0, 2],
+        [2, 3],
+      ]
+    : [
+        [1, 1],
+        [0, 1],
+        [2, 1],
+        [1, 0],
+        [1, 2],
+      ];
+  const lit = new Set(hits.map(([c, rr]) => `${c},${rr}`));
+  const A = at(...me);
+  for (const [c, rr] of hits) {
+    if (c === me[0] && rr === me[1]) continue;
+    const B = at(c, rr);
+    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    k.box(len, step * 0.09, 0.002, FUSE_COL.copper, { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: z + face * 0.001, rz: Math.atan2(B.y - A.y, B.x - A.x), center: true });
+  }
+  for (let rr = 0; rr < g; rr++) {
+    for (let c = 0; c < g; c++) {
+      const P = at(c, rr);
+      k.cyl(r, r, 0.002, lit.has(`${c},${rr}`) ? FUSE_COL.lit : '#4a4440', { x: P.x, y: P.y, z: z + face * 0.002, rx: Math.PI / 2, center: true }, 14);
+    }
+  }
+  k.torus(r * 1.45, r * 0.28, FUSE_COL.tip, { x: A.x, y: A.y, z: z + face * 0.003 }, Math.PI * 2, 16);
+}
+
+// The cabinet: brackets, body, inner board, open door, conduit, caged wall
+// lamp (the bulb itself is drawn lit or dark by fuse-areas.js). Shared by the
+// instanced prop and the live station. `handle` adds the static breaker handle
+// of a big box (the live panel has a working restart lever there instead).
+export function fuseCabinetKit(big = false, { handle = false } = {}) {
+  const D = fuseDimsOf(big);
+  const { w, h, d, y0, wallZ, lampY } = D;
+  const t = 0.02;
+  const zb = -d / 2;
+  const body = big ? FUSE_BODY_BIG : FUSE_BODY;
+  const k = new Kit();
+  // Standoff brackets into the wall.
+  for (const sx of [-1, 1]) for (const fy of [0.12, 0.82]) k.box(0.05, 0.05, FUSE.standoff, STEEL_DARK, { x: sx * (w / 2 - 0.09), y: y0 + h * fy, z: zb - FUSE.standoff / 2 });
+  // Body: back, sides, top, bottom.
+  k.box(w, h, t, body, { y: y0, z: zb + t / 2 })
+    .box(t, h, d, body, { x: -(w / 2 - t / 2), y: y0 })
+    .box(t, h, d, body, { x: w / 2 - t / 2, y: y0 })
+    .box(w, t, d, body, { y: y0 + h - t })
+    .box(w, t, d, body, { y: y0 });
+  // Inner board, and a header strip across the top with the rule on it.
+  k.box(w - 0.06, h - 0.06, 0.012, FUSE_COL.board, { y: y0 + 0.03, z: zb + t + 0.006 });
+  const hh = big ? 0.085 : 0.07;
+  const hy = y0 + h - (big ? 0.12 : 0.1);
+  k.box(w - 0.1, hh, 0.01, '#14191b', { y: hy, z: D.boardZ + 0.005 });
+  // Front lip.
+  const lip = big ? 0.045 : 0.03;
+  if (big) {
+    // Hazard stripes all round the front frame.
+    const seg = 0.07;
+    const run = (len, place) => {
+      const n = Math.round(len / seg);
+      for (let i = 0; i < n; i++) place(-len / 2 + (i + 0.5) * (len / n), len / n, i % 2 ? INK : HAZARD);
+    };
+    run(w, (u, l, c) => k.box(l, lip, 0.012, c, { x: u, y: y0 + h - lip, z: d / 2 }).box(l, lip, 0.012, c, { x: u, y: y0, z: d / 2 }));
+    run(h - 2 * lip, (u, l, c) => k.box(lip, l, 0.012, c, { x: -w / 2 + lip / 2, y: y0 + h / 2 + u - l / 2, z: d / 2 }).box(lip, l, 0.012, c, { x: w / 2 - lip / 2, y: y0 + h / 2 + u - l / 2, z: d / 2 }));
+    // Corner bolts; the main breaker on the right side is the restart lever.
+    for (const sx of [-1, 1]) for (const fy of [0, 1]) k.cyl(0.018, 0.018, 0.02, '#c8d0d6', { x: sx * (w / 2 - 0.03), y: y0 + 0.03 + fy * (h - 0.06), z: d / 2 + 0.012, rx: Math.PI / 2, center: true }, 8);
+    k.box(0.012, 0.34, 0.2, HAZARD, { x: w / 2 + 0.006, y: y0 + h * 0.45 - 0.06 });
+    k.box(0.05, 0.22, 0.1, STEEL_DARK, { x: w / 2 + 0.025, y: y0 + h * 0.45 });
+    if (handle) k.box(0.04, 0.04, 0.2, '#d8452f', { x: w / 2 + 0.075, y: y0 + h * 0.45 + 0.16, z: 0.04, rx: -0.5 });
+  } else {
+    k.box(w, lip, 0.01, '#4d5a55', { y: y0 + h - lip, z: d / 2 })
+      .box(w, lip, 0.01, '#4d5a55', { y: y0, z: d / 2 })
+      .box(lip, h, 0.01, '#4d5a55', { x: -w / 2 + lip / 2, y: y0, z: d / 2 })
+      .box(lip, h, 0.01, '#4d5a55', { x: w / 2 - lip / 2, y: y0, z: d / 2 });
+    // The restart lever's mount on the right side, on a hazard plate.
+    k.box(0.012, 0.26, 0.14, HAZARD, { x: w / 2 + 0.006, y: y0 + 0.17 });
+    k.box(0.03, 0.16, 0.08, STEEL_DARK, { x: w / 2 + 0.015, y: y0 + 0.22 });
+  }
+  // Hinges and the door, swung right round to lie open against the wall. Its
+  // inside, which faces you now, carries the rule as a big pictogram.
+  for (const fy of [0.15, 0.85]) k.cyl(0.012, 0.012, 0.07, '#9aa5b1', { x: -w / 2, y: y0 + h * fy - 0.035, z: d / 2 }, 8);
+  const dw = D.doorW;
+  k.at({ x: -w / 2, z: d / 2, ry: DOOR_RY }, (kk) => {
+    kk.box(dw, h, 0.02, body, { x: dw / 2, y: y0, z: 0.012 });
+    kk.box(dw * 0.86, h * 0.62, 0.004, '#e8dfc2', { x: dw / 2, y: y0 + h * 0.2, z: -0.0 });
+    kk.box(0.03, 0.12, 0.03, '#c8d0d6', { x: dw - 0.05, y: y0 + h * 0.45, z: 0.035 });
+  });
+  // Conduit from the top of the box up the wall.
+  const cr = big ? 0.05 : 0.025;
+  k.cyl(cr, cr, 2.38 - (y0 + h), '#7f8d9c', { x: w * 0.3, y: y0 + h, z: wallZ + cr + 0.01 }, 10);
+  k.box(cr * 2.6, 0.05, FUSE.standoff + 0.05, '#7f8d9c', { x: w * 0.3, y: y0 + h - 0.01, z: wallZ + (FUSE.standoff + 0.05) / 2 });
+  // The caged wall lamp above: bracket, cap, cage.
+  const [, by, bz] = fuseDimsOf(big).bulb;
+  const cage = big ? 0.1 : 0.075;
+  k.box(0.04, 0.04, bz - wallZ, STEEL_DARK, { y: by + cage + 0.02, z: wallZ + (bz - wallZ) / 2 });
+  k.cyl(cage * 0.7, cage * 0.9, 0.05, '#3b4552', { y: by + cage - 0.03, z: bz }, 12);
+  for (const fy of [-0.6, 0.05]) k.torus(cage, 0.005, '#2a3036', { y: by + fy * cage, z: bz, rx: Math.PI / 2 }, Math.PI * 2, 16);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    k.box(0.006, cage * 1.6, 0.006, '#2a3036', { x: Math.cos(a) * cage, y: by - cage * 0.95, z: bz + Math.sin(a) * cage });
+  }
+  return k;
+}
+
+// The rule pictograms (header strip and inside of the door), drawn unlit and
+// without ink outlines (an outline swamps such small flat shapes).
+export function fusePictoKit(big) {
+  const D = fuseDimsOf(big);
+  const { w, h, y0 } = D;
+  const k = new Kit();
+  const hh = big ? 0.085 : 0.07;
+  const hy = y0 + h - (big ? 0.12 : 0.1);
+  rulePicto(k, 0, hy + hh / 2, D.boardZ + 0.01, hh * 0.86, big);
+  k.at({ x: -w / 2, z: D.d / 2, ry: DOOR_RY }, (kk) => rulePicto(kk, D.doorW / 2, y0 + h * 0.51, -0.002, D.doorW * 0.76, big, -1));
+  return k;
+}
+
+// Where the live panel's restart lever goes: sticking out of the right side
+// of the cabinet like a main breaker, pulled toward you.
+export function fuseLever(big) {
+  const D = fuseDimsOf(big);
+  return big
+    ? { at: [D.w / 2 + 0.05, D.y0 + D.h * 0.45 + 0.11, 0], rot: [0, 0, -Math.PI / 2], scale: 1.8 }
+    : { at: [D.w / 2 + 0.03, D.y0 + 0.3, 0], rot: [0, 0, -Math.PI / 2], scale: 1.5 };
+}
+
+// The static board of an n x n panel: modules, switch plates, levers down,
+// dark lamps (fuse-areas.js lights them for everyone once the box is fixed).
+export function fuseBoardKit(k, big, n) {
+  const G = fuseGrid(big, n);
+  const p = G.pitch;
+  const Z = G.boardZ;
+  for (let i = 0; i < n * n; i++) {
+    const C = G.cell(i);
+    const L = G.lamp(i);
+    const P = G.plate(i);
+    const F = G.flag(i);
+    const S = G.sw(i);
+    k.box(G.module.w, G.module.h, 0.006, FUSE_COL.module, { x: C.x, y: C.y, z: Z + 0.003, center: true });
+    k.cyl(p * 0.15, p * 0.15, 0.006, FUSE_COL.smoke, { x: L.x, y: L.y, z: Z + 0.009, rx: Math.PI / 2, center: true }, 12);
+    k.torus(p * 0.17, p * 0.03, '#b7c1c9', { x: L.x, y: L.y, z: Z + 0.008 }, Math.PI * 2, 14);
+    k.box(P.w, P.h, 0.006, FUSE_COL.plate, { x: P.x, y: P.y, z: Z + 0.009, center: true });
+    k.box(F.w, F.h, 0.002, FUSE_COL.flagOff, { x: F.x, y: F.y, z: Z + 0.0125, center: true });
+    // lever down: from the pivot, down and out
+    k.cyl(p * 0.045, p * 0.06, p * 0.2, FUSE_COL.lever, { x: S.x, y: S.y - p * 0.09, z: Z + 0.03, rx: 0.5, center: true }, 8);
+    k.sphere(p * 0.075, FUSE_COL.tip, { x: S.x, y: S.y - p * 0.175, z: Z + 0.075 }, 10, 8);
+  }
+  return k;
+}
+
+function fuseProp(big, n) {
+  const D = fuseDimsOf(big);
+  const { w, h, d, y0, wallZ } = D;
+  const base = fuseCabinetKit(big, { handle: true });
+  fuseBoardKit(base, big, n);
+  if (big) {
+    // Hazard tape on the floor marks the spot.
+    const fz0 = d / 2 + 0.15;
+    const fw = 1.7;
+    const fd = 1.4;
+    const tape = (x, z, lw, ld) => base.box(lw, 0.006, ld, HAZARD, { x, y: 0.002, z });
+    tape(0, fz0, fw, 0.07);
+    tape(0, fz0 + fd, fw, 0.07);
+    tape(-fw / 2, fz0 + fd / 2, 0.07, fd);
+    tape(fw / 2, fz0 + fd / 2, 0.07, fd);
+  }
+
+  const r = rng(big ? 41 : 23);
+  const SOOT = '#1c1916';
+  // Mess A: soot up the wall and burnt fuses on the floor.
+  const messA = new Kit();
+  // Scorch marks licking up the wall from the top of the box.
+  for (let i = 0; i < 3; i++) {
+    const rad = (big ? 0.2 : 0.13) + r() * 0.08;
+    messA.disc(rad, SOOT, { x: (i - 1) * w * 0.28 + (r() - 0.5) * 0.08, y: y0 + h + rad * (0.6 + r() * 0.8), z: wallZ + 0.004 + i * 0.0006, rx: Math.PI / 2, sz: 1.6 }, 10);
+  }
+  for (let i = 0; i < 5; i++) {
+    messA.cyl(0.012, 0.012, 0.06, i % 2 ? '#d9c08f' : '#3a2f24', { x: (r() - 0.5) * 0.8, y: 0.012, z: d / 2 + 0.2 + r() * 0.5, rz: Math.PI / 2, ry: r() * 3, center: true }, 6);
+  }
+  messA.disc(0.35, '#2a2420', { x: 0.1, y: 0.007, z: d / 2 + 0.35, sx: 1.4 }, 14);
+  // Mess B: wires spilling out of the bottom and down to the floor.
+  const messB = new Kit();
+  const wcol = ['#d8452f', '#2b5fbf', '#e8c15a', '#1b1f22'];
+  for (let i = 0; i < 4; i++) {
+    const x0 = (i - 1.5) * 0.08;
+    messB.tube([[x0, y0 + 0.02, 0.0], [x0 + (r() - 0.5) * 0.2, y0 - 0.3, 0.12], [x0 + (r() - 0.5) * 0.4, 0.25, 0.25 + r() * 0.15], [x0 + (r() - 0.5) * 0.6, 0.01, 0.4 + r() * 0.3]], 0.008, wcol[i], {}, 16);
+  }
+  // Mess C: "out of order" tape across the front (hidden while you work it).
+  const messC = new Kit();
+  const len = Math.hypot(w, h) * 0.95;
+  const ang = Math.atan2(h, w);
+  for (const s of [-1, 1]) {
+    const nn = 9;
+    for (let i = 0; i < nn; i++) {
+      const u = -len / 2 + (i + 0.5) * (len / nn);
+      messC.box(len / nn, 0.05, 0.004, i % 2 ? INK : HAZARD, { x: Math.cos(ang) * u * s, y: y0 + h / 2 + Math.sin(ang) * u - 0.025, z: d / 2 + 0.02 + (s > 0 ? 0.004 : 0), rz: ang * s, center: false });
+    }
+  }
+  // Clean: a green pilot lamp and a brass inspection tag.
+  const clean = new Kit()
+    .sphere(0.02, '#5fd35f', { x: -w / 2 + 0.08, y: y0 + h - (big ? 0.08 : 0.065), z: D.boardZ + 0.015 }, 10, 8)
+    .box(0.07, 0.045, 0.004, '#c9a650', { x: w / 2 + 0.03, y: y0 + h * 0.3, z: d / 2 - 0.02, rz: 0.15 });
+
+  return { base: base.build(), mess: [messA.build(), messB.build(), messC.build()], clean: clean.build(), glow: fusePictoKit(big).build() };
+}
+
+export const PROP_BUILDERS = {
+  decanting,
+  patchpanel,
+  shards,
+  fusebox3: () => fuseProp(false, 3),
+  fusebox4: () => fuseProp(false, 4),
+  fusebox5: () => fuseProp(false, 5),
+  fuseboxBig: () => fuseProp(true, FUSE_N.chaotic),
+};

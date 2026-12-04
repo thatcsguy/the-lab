@@ -20,6 +20,8 @@ export const LAYOUT = {
     { id: 'dec', name: 'Decanting Racks', puzzle: 'decanting', color: '#2ec4b6', count: 100, tiers: { easy: 30, medium: 25, hard: 20, hidden: 25 } },
     { id: 'pat', name: 'Patch Panels', puzzle: 'patchpanel', color: '#ff9f43', count: 100, tiers: { easy: 35, medium: 40, hard: 25 } },
     { id: 'shd', name: 'Shard Tables', puzzle: 'shards', color: '#b388ff', count: 100, tiers: { easy: 35, medium: 30, hard: 35 } },
+    // Fuse boxes hang on the walls (mount: 'wall'), not on furniture: see `fuseBoxes`.
+    { id: 'fus', name: 'Fuse Boxes', puzzle: 'fusebox', color: '#ffb84d', count: 44, mount: 'wall', tiers: { small: 18, medium: 16, large: 6, chaotic: 4 }, tierSpread: 0.12 },
     { id: 'fil', name: 'Filing', color: '#e8c15a' },
     { id: 'lib', name: 'Library', color: '#e0915a' },
   ],
@@ -42,6 +44,22 @@ export const LAYOUT = {
     megaVat: { x: -30, z: -8 },
     serverTower: { x: 31, z: 6 },
     kiln: { x: -8, z: -9 }, // hangs over a forced pinwheel of shard tables
+    workLights: { x: 12, z: -14, w: 9, d: 5 }, // a bank of big work lights under the ceiling
+  },
+
+  // Fuse boxes on the walls all around the lab: outer walls, baffles and the
+  // outside of the break-room and reading-room walls. Normal boxes are spread
+  // out evenly (best candidate); each `chaotic` box sits on a wall in sight of
+  // the landmark it powers, `near` metres away if it can.
+  fuseBoxes: {
+    stream: 'fuse-16', // name of this stage's random stream (a per-stage seed)
+    spacing: 4, // minimum metres between two boxes
+    chaotic: [
+      { powers: 'megaVat', near: 6 },
+      { powers: 'serverTower', near: 6 },
+      { powers: 'kiln', near: 7 },
+      { powers: 'workLights', near: 6 },
+    ],
   },
 
   mess: {

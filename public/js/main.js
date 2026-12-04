@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildLab } from './scene.js';
 import { buildStations } from './stations.js';
+import { buildFuseAreas } from './fuse-areas.js';
 import { createAvatar } from './avatar.js';
 import { Controls } from './controls.js';
 import { Net } from './net.js';
@@ -46,6 +47,7 @@ resize();
 
 const lab = buildLab();
 const stations = buildStations(lab.scene);
+const fuse = buildFuseAreas({ scene: lab.scene, stations, lab });
 const boxes = colliders();
 const tallBoxes = boxes.filter((b) => b.h >= 0.6);
 // Everything the camera must not end up inside: all furniture and clutter, plus
@@ -123,10 +125,12 @@ const net = new Net({
     applyWorld(msg.world);
     if (msg.stations) {
       msg.stations.steps.forEach((step, idx) => stations.setStation(idx, step, 0));
+      for (const [idx, look] of msg.stations.looks ?? []) fuse.setLook(idx, look);
       for (const [idx, pid] of msg.stations.occ) {
         stations.setStation(idx, msg.stations.steps[idx], pid, colorOf(pid));
         workingAt.set(pid, idx);
       }
+      stations.primed(); // from here on, station changes happen live
       refreshProgress();
     }
     if (msg.filing && !fil) initFiling(msg.filing);
@@ -169,7 +173,8 @@ const net = new Net({
     applyWorld(msg.patch);
   },
   st(msg) {
-    for (const [idx, step, occ] of msg.u) {
+    for (const [idx, step, occ, look] of msg.u) {
+      if (look !== undefined) fuse.setLook(idx, look);
       const prevOcc = stations.occ[idx];
       if (prevOcc && workingAt.get(prevOcc) === idx) workingAt.delete(prevOcc);
       if (occ) workingAt.set(occ, idx);
@@ -696,7 +701,7 @@ try {
   fSeen = Number(localStorage.getItem('lab.fSeen')) || 0;
 } catch {}
 const cuePos = new THREE.Vector3();
-const CUE_TOP = { decanting: 1.6, patchpanel: 2.0, shards: 1.2 };
+const CUE_TOP = { decanting: 1.6, patchpanel: 2.0, shards: 1.2, fusebox: 2.7 }; // fuse boxes: clear of the caged lamp
 let takeSeen = 0;
 try {
   takeSeen = Number(localStorage.getItem('lab.takeSeen')) || 0;
@@ -997,6 +1002,7 @@ function frame() {
     lib.read.afterCamera(dt);
   }
   stations.update(t, camera.position, -1);
+  fuse.update(dt, camera);
   renderer.render(lab.scene, camera);
   requestAnimationFrame(frame);
 }

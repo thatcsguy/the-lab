@@ -85,6 +85,25 @@ export function buildLab() {
     shell.push(wall);
   }
 
+  // ---- Power: the big features that a chaotic fuse box switches on ------------------
+  // Each feature reads its level (0..1) from here every frame. Switching on
+  // sputters for a moment before it catches.
+  const power = new Map();
+  animated.push((t, dt) => {
+    for (const P of power.values()) {
+      P.time = t;
+      if (P.target > P.level || (P.target === 1 && P.level < 1)) {
+        const since = t - (P.t0 ?? t);
+        if (P.t0 == null) P.t0 = t;
+        if (since < 1.3) P.level = Math.random() < 0.25 + since * 0.5 ? 0.35 + Math.random() * 0.6 : 0.05;
+        else P.level = Math.min(1, P.level + dt * 1.2);
+        // It catches: one big flash (only when it happens in front of you).
+        if (P.level >= 1) P.flash = 1;
+      } else if (P.target < P.level) P.level = Math.max(0, P.level - dt * 1.5);
+      if (P.flash > 0) P.flash = Math.max(0, P.flash - dt / 0.8);
+    }
+  });
+
   // ---- Static furniture, merged -------------------------------------------------
   const kit = new Kit();
   // Wainscot and a stripe all the way round.
@@ -102,10 +121,10 @@ export function buildLab() {
     if (f.render === false) continue;
     const b = FURN[f.type];
     if (!b) continue;
-    if (f.ry && !SCENE_FURN.has(f.type)) kit.at({ x: f.x, z: f.z, ry: f.ry }, (k) => b(k, { ...f, x: 0, z: 0, ry: 0, local: true }, animated, scene));
-    else b(kit, f, animated, scene);
+    if (f.ry && !SCENE_FURN.has(f.type)) kit.at({ x: f.x, z: f.z, ry: f.ry }, (k) => b(k, { ...f, x: 0, z: 0, ry: 0, local: true }, animated, scene, power));
+    else b(kit, f, animated, scene, power);
   }
-  for (const d of BUILT.decor) DECOR[d.kind]?.(kit, d, animated, scene);
+  for (const d of BUILT.decor) DECOR[d.kind]?.(kit, d, animated, scene, power);
   for (const c of BUILT.clutter) kit.at({ x: c.x, z: c.z, ry: c.ry }, (k) => JUNK[c.kind]?.(k, c, rng(c.seed)));
 
   const staticGeo = kit.build();
@@ -120,10 +139,35 @@ export function buildLab() {
   const panelGeo = new THREE.BoxGeometry(3, 0.06, 0.5);
   const panelPos = [];
   for (let x = ROOM.minX + 5; x < ROOM.maxX - 2; x += 7) for (let z = ROOM.minZ + 4; z < ROOM.maxZ - 2; z += 6) panelPos.push([x, z]);
-  const panels = new THREE.InstancedMesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xeafff4 }), panelPos.length);
+  const panels = new THREE.InstancedMesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), panelPos.length);
   const m4 = new THREE.Matrix4();
-  panelPos.forEach(([x, z], i) => panels.setMatrixAt(i, m4.makeTranslation(x, ROOM.height - 0.04, z)));
+  const PANEL_ON = new THREE.Color(0xeafff4);
+  const PANEL_DEAD = new THREE.Color('#3c4441');
+  const pc = new THREE.Color();
+  const WHITE = new THREE.Color(1, 1, 1);
+  panelPos.forEach(([x, z], i) => {
+    panels.setMatrixAt(i, m4.makeTranslation(x, ROOM.height - 0.04, z));
+    panels.setColorAt(i, PANEL_ON);
+  });
   scene.add(panels);
+  // The ceiling panels over a big feature are on its circuit: dead until its
+  // fuse box is fixed, then they come on with it (and flash as it catches).
+  const panelLinks = [];
+  for (const P of power.values()) {
+    if (P.x == null) continue;
+    panelPos.forEach(([x, z], i) => {
+      if (Math.hypot(x - P.x, z - P.z) < (P.reach ?? 7)) panelLinks.push({ i, P });
+    });
+  }
+  animated.push(() => {
+    if (!panelLinks.length) return;
+    for (const { i, P } of panelLinks) {
+      pc.copy(PANEL_DEAD).lerp(PANEL_ON, P.level);
+      if (P.flash > 0) pc.lerp(WHITE, P.flash);
+      panels.setColorAt(i, pc);
+    }
+    panels.instanceColor.needsUpdate = true;
+  });
 
   // ---- Signs ---------------------------------------------------------------------
   const board = scoreboard(scene);
@@ -155,6 +199,17 @@ export function buildLab() {
     setLocal(steps, changed) {
       litter.refresh(steps, changed);
     },
+    // Switch a big feature (megaVat, serverTower, kiln, workLights) on or off.
+    setPower(kind, on, instant = false) {
+      const P = power.get(kind);
+      if (!P) return;
+      const target = on ? 1 : 0;
+      if (P.target === target) return;
+      P.target = target;
+      P.t0 = null;
+      if (instant) P.level = target;
+    },
+    powerOf: (kind) => power.get(kind)?.level ?? 0,
     update(t, dt) {
       alarm.update(dt);
       for (const fn of animated) fn(t, dt);
@@ -222,7 +277,7 @@ const FURN = {
     k.box(0.3, 0.2, 0.3, '#a77b45', { x: f.x + L / 2 + 0.3, z: f.z + f.d / 2 + 0.2, ry: 0.7, rz: 0.4 });
   },
   wall(k, f) {
-    k.box(f.w, f.h, f.d, '#c9d4ce', { x: f.x, z: f.z });
+    k.box(f.w, f.h, f.d, '#b2bfb8', { x: f.x, z: f.z }); // not too pale: fuse boxes hang on these
     k.box(f.w + 0.1, 0.12, f.d + 0.1, '#2c3a34', { x: f.x, y: f.h, z: f.z });
     k.box(f.w + 0.02, 0.35, f.d + 0.02, '#56655e', { x: f.x, z: f.z });
     k.box(f.w + 0.03, 0.1, f.d + 0.03, '#8fb3a5', { x: f.x, y: 1.55, z: f.z });
@@ -261,23 +316,80 @@ const FURN = {
     k.box(f.w - 0.4, 0.016, f.d - 0.4, '#a8505f', { x: f.x, z: f.z });
     k.box(f.w - 0.8, 0.02, f.d - 0.8, '#7a3b4a', { x: f.x, z: f.z });
   },
-  kiln(k, f, animated, scene) {
+  kiln(k, f, animated, scene, power) {
+    const P = powerSlot(power, 'kiln', f.x, f.z, 6.5);
     const y = 3.2;
     k.cyl(0.5, 1.6, 1.0, '#5d6f86', { x: f.x, y, z: f.z }, 20);
     k.cyl(1.62, 1.62, 0.12, '#3b4552', { x: f.x, y, z: f.z }, 20);
     k.cyl(0.35, 0.45, ROOM.height - y - 1.0, '#4b5b70', { x: f.x, y: y + 1.0, z: f.z }, 14);
-    k.torus(1.6, 0.06, '#ff9f43', { x: f.x, y: y + 0.02, z: f.z, rx: Math.PI / 2 }, Math.PI * 2, 32);
+    // Heating elements under the rim: cold steel, or glowing orange once powered.
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.07, 8, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2a2320 }));
+    ring.position.set(f.x, y + 0.02, f.z);
+    scene.add(ring);
     // Glowing underside.
     const glow = new THREE.Mesh(new THREE.CircleGeometry(1.5, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb35a }));
     glow.position.set(f.x, y - 0.005, f.z);
     scene.add(glow);
+    // A column of heat falling from it to the tables below.
+    const coneH = y - 0.1;
+    const cone = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.45, 2.3, coneH, 32, 1, true).translate(0, -coneH / 2, 0),
+      new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0xff9a3c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    cone.position.set(f.x, y - 0.01, f.z);
+    cone.renderOrder = 2;
+    scene.add(cone);
+    const floor = additiveDisc(6, 0xff9a3c);
+    floor.position.set(f.x, 0.028, f.z);
+    scene.add(floor);
     const light = new THREE.PointLight(0xff9a3c, 30, 12, 1.5);
     light.position.set(f.x, y - 0.6, f.z);
     scene.add(light);
+    powerFlash(scene, animated, P, f.x, y - 0.3, f.z, 0xffb35a, 6);
+    // A heating coil wound round the hood: says "heat" from the side, cold
+    // grey until powered, glowing with the ring after.
+    const coil = [];
+    for (let k2 = 0; k2 <= 120; k2++) {
+      const u = k2 / 120;
+      const yy = y + 0.1 + u * 0.78;
+      const r = 1.6 - 1.1 * (yy - y) + 0.05;
+      const a = u * Math.PI * 2 * 3.5;
+      coil.push(new THREE.Vector3(f.x + Math.cos(a) * r, yy, f.z + Math.sin(a) * r));
+    }
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 240, 0.04, 6, false), ring.material));
+    // Embers rising toward it from the tables once it is hot.
+    const EMB = 36;
+    const embPos = new Float32Array(EMB * 3);
+    const embGeo = new THREE.BufferGeometry();
+    embGeo.setAttribute('position', new THREE.BufferAttribute(embPos, 3));
+    const embers = new THREE.Points(embGeo, new THREE.PointsMaterial({ map: poolTexture(), color: 0xffa040, size: 0.12, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    embers.frustumCulled = false;
+    scene.add(embers);
+    const cold = new THREE.Color('#1d1a19');
+    const hot = new THREE.Color();
+    const ringCold = new THREE.Color('#2a2320');
+    const ringHot = new THREE.Color('#ffb24a');
     animated.push((t) => {
+      const L = P.level;
       const fl = 0.85 + Math.sin(t * 7) * 0.08 + Math.sin(t * 13.3) * 0.05;
-      light.intensity = 30 * fl;
-      glow.material.color.setRGB(1, 0.62 + fl * 0.1, 0.3);
+      light.intensity = 30 * fl * L * (1 + 2.5 * (P.flash ?? 0));
+      hot.setRGB(1, 0.62 + fl * 0.1, 0.3);
+      glow.material.color.copy(cold).lerp(hot, L);
+      ring.material.color.copy(ringCold).lerp(ringHot, L * (0.85 + 0.15 * fl));
+      cone.material.opacity = 0.16 * L * fl;
+      floor.material.opacity = 0.3 * L;
+      cone.visible = floor.visible = L > 0.01;
+      embers.visible = L > 0.3;
+      if (embers.visible) {
+        embers.material.opacity = L;
+        for (let e = 0; e < EMB; e++) {
+          const ph = (t * (0.18 + (e % 5) * 0.03) + e * 0.618) % 1;
+          const a = e * 2.39996 + ph * 1.5;
+          const r = 0.3 + ((e * 37) % 11) / 11 * 1.1;
+          embPos.set([f.x + Math.cos(a) * r, 1.0 + ph * (y - 1.1), f.z + Math.sin(a) * r], e * 3);
+        }
+        embGeo.attributes.position.needsUpdate = true;
+      }
     });
   },
   island(k, f) {
@@ -376,8 +488,117 @@ const FURN = {
   },
 };
 
+function powerSlot(power, kind, x, z, reach) {
+  if (!power.has(kind)) power.set(kind, { level: 0, target: 0, t0: null, flash: 0, x, z, reach });
+  return power.get(kind);
+}
+
+// The moment a feature catches: a burst of light in its colour.
+function powerFlash(scene, animated, P, x, y, z, color, size) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: poolTexture(), color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  s.position.set(x, y, z);
+  s.visible = false;
+  scene.add(s);
+  animated.push(() => {
+    const f = P.flash ?? 0;
+    s.visible = f > 0.01;
+    s.material.opacity = Math.min(1, f * 1.2);
+    s.scale.setScalar(size * (1.6 - 0.6 * f));
+  });
+}
+
+let poolTex = null;
+function poolTexture() {
+  if (poolTex) return poolTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  poolTex = new THREE.CanvasTexture(c);
+  poolTex.colorSpace = THREE.SRGBColorSpace;
+  return poolTex;
+}
+// A soft additive pool of light lying on the floor.
+function additiveDisc(size, color) {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: poolTexture(), color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  m.renderOrder = -1;
+  return m;
+}
+
 const DECOR = {
-  megaVat(k, d, animated, scene) {
+  // A bank of big industrial work lights on a truss under the ceiling. Dark
+  // until its fuse box is fixed; then the lamps burn, cones of light fall to
+  // the floor and one real light fills the area.
+  workLights(k, d, animated, scene, power) {
+    const P = powerSlot(power, 'workLights', d.x, d.z, 7);
+    const yb = ROOM.height - 0.85;
+    const cols = [-d.w / 3, 0, d.w / 3];
+    const rows = [-d.d / 4, d.d / 4];
+    for (const rz of rows) {
+      k.box(d.w + 0.6, 0.12, 0.12, '#3b4552', { x: d.x, y: yb, z: d.z + rz });
+      k.box(d.w + 0.6, 0.04, 0.04, '#ffc61a', { x: d.x, y: yb + 0.12, z: d.z + rz });
+      for (const sx of [-0.5, 0.5]) k.box(0.05, ROOM.height - yb - 0.12, 0.05, '#5d6f86', { x: d.x + sx * d.w, y: yb + 0.12, z: d.z + rz });
+    }
+    k.box(0.1, 0.1, d.d / 2 + 0.2, '#3b4552', { x: d.x, y: yb + 0.02, z: d.z });
+    const bulbs = [];
+    for (const cx of cols) {
+      for (const rz of rows) {
+        const x = d.x + cx;
+        const z = d.z + rz;
+        k.cyl(0.08, 0.5, 0.4, '#4b5b70', { x, y: yb - 0.42, z }, 16);
+        k.cyl(0.03, 0.03, 0.06, '#2c3036', { x, y: yb - 0.04, z }, 8);
+        k.torus(0.5, 0.025, '#2c3036', { x, y: yb - 0.42, z, rx: Math.PI / 2 }, Math.PI * 2, 20);
+        bulbs.push([x, z]);
+      }
+    }
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0x2a2a26 });
+    const bulbGeo = new THREE.CircleGeometry(0.46, 20).rotateX(Math.PI / 2);
+    const coneMat = new THREE.MeshBasicMaterial({ map: coneTexture(), color: 0xfff1c9, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const coneH = yb - 0.42;
+    const coneGeo = new THREE.CylinderGeometry(0.48, 1.7, coneH, 24, 1, true).translate(0, -coneH / 2, 0);
+    const cones = [];
+    for (const [x, z] of bulbs) {
+      const b = new THREE.Mesh(bulbGeo, bulbMat);
+      b.position.set(x, yb - 0.425, z);
+      scene.add(b);
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.position.set(x, yb - 0.42, z);
+      cone.renderOrder = 2;
+      scene.add(cone);
+      cones.push(cone);
+    }
+    const pool = additiveDisc(1, 0xfff1c9);
+    pool.scale.set(d.w + 4, 1, d.d + 4);
+    pool.position.set(d.x, 0.025, d.z);
+    scene.add(pool);
+    // Modest: the cones and the floor pool carry the look, a hot light would bleach the area.
+    const light = new THREE.PointLight(0xfff1d6, 0, 11, 1.6);
+    light.position.set(d.x, yb - 1.2, d.z);
+    scene.add(light);
+    const dark = new THREE.Color('#2a2a26');
+    const lit = new THREE.Color('#fffbe8');
+    powerFlash(scene, animated, P, d.x, yb - 0.6, d.z, 0xfff1c9, 9);
+    animated.push(() => {
+      const L = P.level;
+      bulbMat.color.copy(dark).lerp(lit, L);
+      coneMat.opacity = 0.12 * L;
+      pool.material.opacity = 0.3 * L;
+      light.intensity = 16 * L * (1 + 2 * (P.flash ?? 0));
+      const vis = L > 0.01;
+      pool.visible = vis;
+      for (const c of cones) c.visible = vis;
+    });
+  },
+  megaVat(k, d, animated, scene, power) {
+    const P = powerSlot(power, 'megaVat', d.x, d.z, 7);
     const R = 1.4;
     k.cyl(R + 0.1, R + 0.1, 0.3, '#3b4552', { x: d.x, z: d.z }, 24);
     k.cyl(R, R, 2.4, '#8d99a6', { x: d.x, y: 0.3, z: d.z }, 24);
@@ -404,18 +625,48 @@ const DECOR = {
       scene.add(b);
       bubbles.push({ b, a: i * 0.9, r: 0.3 + (i % 3) * 0.35, ph: i * 0.37 });
     }
-    const light = new THREE.PointLight(0x7cff6b, 14, 7, 1.5);
+    const light = new THREE.PointLight(0x7cff6b, 0, 9, 1.4);
     light.position.set(d.x, 3.3, d.z);
     scene.add(light);
+    // Powered: bright goo, bubbles, a green glow over the rim and on the floor.
+    const halo = additiveDisc(7.5, 0x7cff6b);
+    halo.position.set(d.x, 0.03, d.z);
+    scene.add(halo);
+    // The rim and the pipe bands glow with the goo.
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x1e2a1c });
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.06, 0.06, 8, 40).rotateX(Math.PI / 2), glowMat);
+    rim.position.set(d.x, 2.78, d.z);
+    scene.add(rim);
+    for (const [px, pz] of [
+      [0.6, 0.4],
+      [-0.5, -0.5],
+    ]) {
+      for (const y of [3.3, 4.1]) {
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.14, 12), glowMat);
+        band.position.set(d.x + px, y, d.z + pz);
+        scene.add(band);
+      }
+    }
+    powerFlash(scene, animated, P, d.x, 3.0, d.z, 0x7cff6b, 7);
+    const dead = new THREE.Color('#151a13');
+    const live = new THREE.Color('#7cff6b');
     animated.push((t) => {
+      const L = P.level;
+      goo.material.color.copy(dead).lerp(live, L);
+      glowMat.color.set(0x1e2a1c).lerp(live, L * (0.85 + 0.15 * Math.sin(t * 3)));
+      light.intensity = 10 * L * (0.9 + 0.1 * Math.sin(t * 3)) * (1 + 2.5 * (P.flash ?? 0));
+      halo.material.opacity = 0.55 * L;
+      halo.visible = L > 0.01;
       for (const o of bubbles) {
         const k = (t * 0.6 + o.ph) % 1;
+        o.b.visible = L > 0.3;
         o.b.position.set(d.x + Math.cos(o.a) * o.r, 2.62 + k * 0.5, d.z + Math.sin(o.a) * o.r);
-        o.b.scale.setScalar(k < 0.85 ? 0.5 + k : (1 - k) * 9);
+        o.b.scale.setScalar((k < 0.85 ? 0.5 + k : (1 - k) * 9) * L);
       }
     });
   },
-  serverTower(k, d, animated, scene) {
+  serverTower(k, d, animated, scene, power) {
+    const P = powerSlot(power, 'serverTower', d.x, d.z, 7);
     const H = 3.8;
     k.box(1.8, H, 1.8, '#2f3a48', { x: d.x, z: d.z });
     k.box(1.9, 0.12, 1.9, '#5d6f86', { x: d.x, y: H, z: d.z });
@@ -428,7 +679,7 @@ const DECOR = {
     ]) k.cyl(0.1, 0.1, ROOM.height - H, c, { x: d.x + px, y: H, z: d.z + pz }, 10);
     // Blinking light panels on all four faces.
     const lights = [];
-    const dots = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff }), 4 * 6 * 8);
+    const dots = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.11, 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff }), 4 * 6 * 8);
     let n = 0;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -449,12 +700,38 @@ const DECOR = {
     }
     scene.add(dots);
     const cols = ['#5be37a', '#5be37a', '#ffc93c', '#4fa8ff', '#1d2733'].map((c) => new THREE.Color(c));
+    const dark = new THREE.Color('#07090b');
+    const standby = new THREE.Color('#7a1d18');
+    const c = new THREE.Color();
+    // Powered: the panels blink, a cold glow rings the floor and the top band.
+    const halo = additiveDisc(7.5, 0x4fa8ff);
+    halo.position.set(d.x, 0.03, d.z);
+    scene.add(halo);
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.3, 1.92), new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    crown.position.set(d.x, H - 0.4, d.z);
+    scene.add(crown);
+    // A scanner bar sweeping up and down all four faces.
+    const scan = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.09, 1.95), new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    scene.add(scan);
+    powerFlash(scene, animated, P, d.x, H * 0.6, d.z, 0x4fa8ff, 7);
     let last = -1;
     animated.push((t) => {
+      const L = P.level;
+      halo.material.opacity = 0.65 * L;
+      halo.visible = crown.visible = scan.visible = L > 0.01;
+      crown.material.opacity = 0.9 * L;
+      scan.position.set(d.x, 0.35 + (0.5 + 0.5 * Math.sin(t * 1.3)) * (H - 1.0), d.z);
+      scan.material.opacity = 0.75 * L;
       const tick = Math.floor(t * 6);
-      if (tick === last) return;
+      if (tick === last && L === P.drawn) return;
       last = tick;
-      for (const i of lights) dots.setColorAt(i, cols[Math.floor(Math.abs(Math.sin(i * 12.9898 + tick * 0.37) * 43758.5453)) % cols.length]);
+      P.drawn = L;
+      for (const i of lights) {
+        const h = Math.floor(Math.abs(Math.sin(i * 12.9898 + tick * 0.37) * 43758.5453));
+        // Unpowered: dark, with a few red standby lights breathing.
+        c.copy(i % 17 === 0 && Math.sin(t * 2 + i) > 0 ? standby : dark).lerp(cols[h % cols.length], L);
+        dots.setColorAt(i, c);
+      }
       dots.instanceColor.needsUpdate = true;
     });
   },
@@ -709,6 +986,24 @@ function buildLitter(scene) {
 }
 
 // ---- Textures -------------------------------------------------------------------
+
+// Bright at the top of a light cone, fading to nothing at the floor.
+let coneTex = null;
+function coneTexture() {
+  if (coneTex) return coneTex;
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 128);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 4, 128);
+  coneTex = new THREE.CanvasTexture(c);
+  coneTex.colorSpace = THREE.SRGBColorSpace;
+  return coneTex;
+}
 
 function tileTexture() {
   const c = document.createElement('canvas');
@@ -1146,6 +1441,8 @@ function scoreboard(scene) {
       g.fillText(`${Math.round(p.total * 100)}%`, W - 40, 70);
       g.textAlign = 'left';
       let y = 132;
+      const rows = LAYOUT.jobs.filter((z) => p.jobs?.[z.id]).length;
+      const rowH = Math.min(43, (H - 132 - 40) / Math.max(1, rows));
       for (const z of LAYOUT.jobs) {
         const zp = p.jobs?.[z.id];
         if (!zp) continue;
@@ -1160,7 +1457,7 @@ function scoreboard(scene) {
         g.textAlign = 'right';
         g.fillText(`${zp.solved}/${zp.count}`, W - 40, y);
         g.textAlign = 'left';
-        y += 43;
+        y += rowH;
       }
       // Crew on shift: one little janitor cap per person.
       const crew = Math.max(0, p.crew ?? 0);
